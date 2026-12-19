@@ -37,7 +37,6 @@ const SOURCE_LABELS: Record<string, string> = {
   manual: 'Вручную',
   invite: 'По приглашению',
   telegram_bot: 'Telegram-бот',
-  migration: 'x-fight (импорт)',
 };
 
 export function TeamSettingsView({
@@ -479,7 +478,7 @@ export function TeamSettingsView({
               disabled={!canEditRoster}
               value={tournamentNote}
               onChange={(e) => setTournamentNote(e.target.value)}
-              placeholder="Лига / турнир (например: ESEA Main)"
+              placeholder="Лига / турнир (необязательно)"
               className="w-full min-h-[42px] px-3 bg-[#111214] border border-[#292D34] rounded-[4px] text-xs text-[#F5F6F7] placeholder:text-[#6C727D] outline-none disabled:opacity-60"
             />
             {canEditRoster && (
@@ -734,7 +733,7 @@ export function TeamSettingsView({
                 disabled={!isManager}
                 value={tgGroupTitle}
                 onChange={(e) => setTgGroupTitle(e.target.value)}
-                placeholder="Например: x-fight | CS2 Main"
+                placeholder="Название Telegram-группы"
                 className="w-full min-h-[44px] px-3 bg-[#111214] border border-[#292D34] focus:border-[#B4FF39] rounded-[4px] text-sm text-[#F5F6F7] placeholder:text-[#6C727D] outline-none disabled:opacity-60"
               />
             </div>

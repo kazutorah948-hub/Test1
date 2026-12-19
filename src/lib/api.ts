@@ -151,15 +151,6 @@ export const api = {
       }
     ),
 
-  migrateLegacyLocal: (teamId: string, legacyState: unknown) =>
-    request<{ skipped?: boolean; migrated?: boolean; team: TeamDetail }>(
-      `/api/teams/${encodeURIComponent(teamId)}/migrate-local`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ legacyState }),
-      }
-    ),
-
   updateMyProfile: (teamId: string, data: { nick: string; gameRole: string }) =>
     request<{ team: TeamDetail }>(
       `/api/teams/${encodeURIComponent(teamId)}/profile`,

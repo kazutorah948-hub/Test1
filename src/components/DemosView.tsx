@@ -373,7 +373,7 @@ export function DemosView({
                   setTitle(e.target.value);
                   if (error) setError('');
                 }}
-                placeholder="Например: Разбор Mirage vs Nordic Pulse"
+                placeholder="Название разбора или заметки"
                 className="w-full min-h-[46px] px-3.5 bg-[#181A1E] sm:bg-[#111214] border border-[#292D34] focus:border-[#B4FF39] rounded-[4px] text-sm text-[#F5F6F7] placeholder:text-[#6C727D] outline-none"
               />
             </div>

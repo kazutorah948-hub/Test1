@@ -143,65 +143,51 @@ export function OnboardingView({
     <div className="max-w-xl mx-auto py-4 sm:py-8 space-y-6">
       <div className="space-y-2 border-b border-[#292D34] pb-4">
         <p className="text-xs font-medium text-[#B4FF39]">
-          Управление киберспортивными командами CS2
+          Управление командами CS2
         </p>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F5F6F7] leading-tight">
-          {mode === 'choose' && 'Начало работы'}
+          {mode === 'choose' && 'Пока нет ни одной команды'}
           {mode === 'create' && 'Создание команды'}
           {mode === 'join' && 'Вступление в команду'}
         </h1>
         <p className="text-sm text-[#9AA0AA]">
           {mode === 'choose' &&
-            'Создайте собственную команду как менеджер или вступите в существующую по коду приглашения.'}
+            'Создайте команду, чтобы вручную добавить состав, роли, расписание матчей, маппул и демки.'}
           {mode === 'create' &&
             'Вы автоматически получите роль менеджера, уникальный ID команды и ссылку-приглашение для состава.'}
           {mode === 'join' &&
-            'Вставьте код приглашения или ссылку от менеджера команды.'}
+            'Введите код приглашения или ссылку от менеджера команды.'}
         </p>
       </div>
 
       {mode === 'choose' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="bg-[#181A1E] border border-[#292D34] rounded-[4px] p-6 sm:p-8 flex flex-col items-center text-center space-y-5">
+          <div className="w-12 h-12 rounded-[4px] bg-[#1F2228] border border-[#343942] text-[#B4FF39] flex items-center justify-center">
+            <Users className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5 max-w-sm">
+            <h2 className="font-display text-2xl font-semibold text-[#F5F6F7]">
+              Начните с создания команды
+            </h2>
+            <p className="text-xs sm:text-sm text-[#9AA0AA] leading-relaxed">
+              Укажите название, тег и логотип — все данные сохраняются отдельно для вашей команды.
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => setMode('create')}
-            className="text-left p-5 bg-[#181A1E] hover:bg-[#1F2228] border border-[#B4FF39]/60 rounded-[4px] transition-colors cursor-pointer space-y-3"
+            className="w-full sm:w-auto min-w-[220px] min-h-[48px] px-6 rounded-[4px] bg-[#B4FF39] hover:bg-[#C5FF63] text-sm font-semibold text-[#111214] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-[4px] bg-[#B4FF39] text-[#111214] flex items-center justify-center">
-              <Plus className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-2xl font-semibold text-[#F5F6F7]">
-                Создать команду
-              </h2>
-              <p className="text-xs text-[#9AA0AA] mt-1 leading-relaxed">
-                Название, тег, логотип, отдельный маппул, расписание и база демок.
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B4FF39]">
-              Перейти <ArrowRight className="w-3.5 h-3.5" />
-            </span>
+            <Plus className="w-4 h-4" />
+            Создать команду
           </button>
-
           <button
             type="button"
             onClick={() => setMode('join')}
-            className="text-left p-5 bg-[#181A1E] hover:bg-[#1F2228] border border-[#292D34] hover:border-[#434A55] rounded-[4px] transition-colors cursor-pointer space-y-3"
+            className="text-xs font-medium text-[#9AA0AA] hover:text-[#F5F6F7] inline-flex items-center gap-1 transition-colors cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-[4px] bg-[#1F2228] border border-[#343942] text-[#F5F6F7] flex items-center justify-center">
-              <Users className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-2xl font-semibold text-[#F5F6F7]">
-                Вступить по коду
-              </h2>
-              <p className="text-xs text-[#9AA0AA] mt-1 leading-relaxed">
-                Присоединиться к составу по уникальному коду или ссылке-приглашению.
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F5F6F7]">
-              Ввести код <ArrowRight className="w-3.5 h-3.5" />
-            </span>
+            <span>Есть код приглашения? Вступить</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
@@ -257,7 +243,7 @@ export function OnboardingView({
                 value={name}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Например: Nova Five"
+                placeholder="Введите название команды"
                 maxLength={40}
                 className="w-full min-h-[46px] px-3.5 bg-[#181A1E] border border-[#292D34] focus:border-[#B4FF39] rounded-[4px] text-sm text-[#F5F6F7] placeholder:text-[#6C727D] outline-none"
               />
@@ -273,7 +259,7 @@ export function OnboardingView({
                 value={tag}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setTag(e.target.value.toUpperCase())}
-                placeholder="N5"
+                placeholder="TAG"
                 maxLength={8}
                 className="w-full min-h-[46px] px-3.5 bg-[#181A1E] border border-[#292D34] focus:border-[#B4FF39] rounded-[4px] text-sm font-mono-tabular uppercase text-[#F5F6F7] placeholder:text-[#6C727D] outline-none"
               />
@@ -354,7 +340,7 @@ export function OnboardingView({
                   setInvitePreview(null);
                   if (error) setError('');
                 }}
-                placeholder="Например: XFIGHT01"
+                placeholder="Введите код или ссылку"
                 className="flex-1 min-h-[46px] px-3.5 bg-[#181A1E] border border-[#292D34] focus:border-[#B4FF39] rounded-[4px] text-sm font-mono-tabular text-[#F5F6F7] placeholder:text-[#6C727D] outline-none"
               />
               <button

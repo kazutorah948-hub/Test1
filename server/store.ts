@@ -13,57 +13,14 @@ import type {
   UserRecord,
 } from './types.ts';
 
-export const XFIGHT_TEAM_ID = 'team-xfight';
 export const DEFAULT_MAPS: MapEntry[] = [
-  {
-    id: 'mirage',
-    name: 'Mirage',
-    code: 'de_mirage',
-    note: 'Сильный выход на A, нужна доработка коннектора',
-    status: 'none',
-  },
-  {
-    id: 'dust2',
-    name: 'Dust2',
-    code: 'de_dust2',
-    note: 'Не хватает вариантов агрессии под лонг',
-    status: 'none',
-  },
-  {
-    id: 'ancient',
-    name: 'Ancient',
-    code: 'de_ancient',
-    note: 'Контроль мида и пещеры с первых раундов',
-    status: 'none',
-  },
-  {
-    id: 'cache',
-    name: 'Cache',
-    code: 'de_cache',
-    note: 'Разобрать раскидки под A main и мид-венты',
-    status: 'none',
-  },
-  {
-    id: 'inferno',
-    name: 'Inferno',
-    code: 'de_inferno',
-    note: 'Отработать ретейки B и флешки на банан',
-    status: 'none',
-  },
-  {
-    id: 'anubis',
-    name: 'Anubis',
-    code: 'de_anubis',
-    note: 'Доучить смоки на канал и мид-двери',
-    status: 'none',
-  },
-  {
-    id: 'nuke',
-    name: 'Nuke',
-    code: 'de_nuke',
-    note: 'Синхронизация CT-стороны на улице и рампе',
-    status: 'none',
-  },
+  { id: 'mirage', name: 'Mirage', code: 'de_mirage', note: '', status: 'none' },
+  { id: 'dust2', name: 'Dust2', code: 'de_dust2', note: '', status: 'none' },
+  { id: 'ancient', name: 'Ancient', code: 'de_ancient', note: '', status: 'none' },
+  { id: 'cache', name: 'Cache', code: 'de_cache', note: '', status: 'none' },
+  { id: 'inferno', name: 'Inferno', code: 'de_inferno', note: '', status: 'none' },
+  { id: 'anubis', name: 'Anubis', code: 'de_anubis', note: '', status: 'none' },
+  { id: 'nuke', name: 'Nuke', code: 'de_nuke', note: '', status: 'none' },
 ];
 
 export const VALID_MAP_IDS: CS2MapId[] = [
@@ -76,18 +33,13 @@ export const VALID_MAP_IDS: CS2MapId[] = [
   'nuke',
 ];
 
-function getRelativeISODate(offsetDays: number): string {
-  const date = new Date();
-  date.setHours(12, 0, 0, 0);
-  date.setDate(date.getDate() + offsetDays);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 export function generateInviteCode(): string {
-  return crypto.randomBytes(6).toString('base64url').replace(/[^a-zA-Z0-9]/g, 'X').slice(0, 8).toUpperCase();
+  return crypto
+    .randomBytes(6)
+    .toString('base64url')
+    .replace(/[^a-zA-Z0-9]/g, 'X')
+    .slice(0, 8)
+    .toUpperCase();
 }
 
 export function generateTeamId(): string {
@@ -96,235 +48,6 @@ export function generateTeamId(): string {
 
 export function generateEntityId(prefix: string): string {
   return `${prefix}-${crypto.randomBytes(5).toString('hex')}`;
-}
-
-function buildInitialXfightTeam(): TeamRecord {
-  const now = new Date().toISOString();
-  const members: TeamMember[] = [
-    {
-      id: 'p1',
-      userId: null,
-      telegramId: null,
-      telegramUsername: null,
-      nick: 'miraX',
-      gameRole: 'Капитан',
-      teamRole: 'manager',
-      squad: 'main',
-      source: 'migration',
-      joinedAt: now,
-    },
-    {
-      id: 'p2',
-      userId: null,
-      telegramId: null,
-      telegramUsername: null,
-      nick: 'renzo',
-      gameRole: 'Снайпер',
-      teamRole: 'player',
-      squad: 'main',
-      source: 'migration',
-      joinedAt: now,
-    },
-    {
-      id: 'p3',
-      userId: null,
-      telegramId: null,
-      telegramUsername: null,
-      nick: 'kaito',
-      gameRole: 'Энтри',
-      teamRole: 'captain',
-      squad: 'main',
-      source: 'migration',
-      joinedAt: now,
-    },
-    {
-      id: 'p4',
-      userId: null,
-      telegramId: null,
-      telegramUsername: null,
-      nick: 'dante',
-      gameRole: 'Люркер',
-      teamRole: 'player',
-      squad: 'main',
-      source: 'migration',
-      joinedAt: now,
-    },
-    {
-      id: 'p5',
-      userId: null,
-      telegramId: null,
-      telegramUsername: null,
-      nick: 'volk',
-      gameRole: 'Опорник',
-      teamRole: 'player',
-      squad: 'main',
-      source: 'migration',
-      joinedAt: now,
-    },
-    {
-      id: 'b1',
-      userId: null,
-      telegramId: null,
-      telegramUsername: null,
-      nick: 'nord',
-      gameRole: 'Флекс',
-      teamRole: 'player',
-      squad: 'bench',
-      source: 'migration',
-      joinedAt: now,
-    },
-    {
-      id: 'b2',
-      userId: null,
-      telegramId: null,
-      telegramUsername: null,
-      nick: 'sova',
-      gameRole: 'Саппорт',
-      teamRole: 'coach',
-      squad: 'bench',
-      source: 'migration',
-      joinedAt: now,
-    },
-  ];
-
-  const maps: MapEntry[] = DEFAULT_MAPS.map((m) => {
-    if (m.id === 'mirage' || m.id === 'ancient') return { ...m, status: 'play' };
-    if (m.id === 'dust2' || m.id === 'nuke') return { ...m, status: 'ban' };
-    return { ...m };
-  });
-
-  return {
-    id: XFIGHT_TEAM_ID,
-    name: 'x-fight',
-    tag: 'XF',
-    logoUrl: null,
-    inviteCode: 'XFIGHT01',
-    inviteEnabled: true,
-    telegramGroupId: null,
-    telegramGroupTitle: null,
-    telegramGroupLinkedAt: null,
-    createdByUserId: 'system-migration',
-    createdAt: now,
-    updatedAt: now,
-    migratedLocalAt: null,
-    mainRosterLimit: 5,
-    members,
-    matches: [
-      {
-        id: 'm-1',
-        opponent: 'Nordic Pulse',
-        dateISO: getRelativeISODate(0),
-        time: '20:00',
-        format: 'BO3',
-        type: 'prac',
-        mapLabel: 'Mirage / Ancient',
-        responses: {
-          p1: 'pending',
-          p2: 'ready',
-          p3: 'ready',
-          p4: 'ready',
-          p5: 'late',
-          b1: 'ready',
-          b2: 'pending',
-        },
-      },
-      {
-        id: 'm-2',
-        opponent: 'RedLine Five',
-        dateISO: getRelativeISODate(1),
-        time: '21:30',
-        format: '2 карты',
-        type: 'prac',
-        mapLabel: 'Inferno / Anubis',
-        responses: {
-          p1: 'ready',
-          p2: 'ready',
-          p3: 'late',
-          p4: 'pending',
-          p5: 'ready',
-          b1: 'ready',
-          b2: 'out',
-        },
-      },
-      {
-        id: 'm-3',
-        opponent: 'Krakow Academy',
-        dateISO: getRelativeISODate(3),
-        time: '19:00',
-        format: 'BO3',
-        type: 'official',
-        mapLabel: 'ESEA Main · Раунд 4',
-        responses: {
-          p1: 'ready',
-          p2: 'ready',
-          p3: 'ready',
-          p4: 'ready',
-          p5: 'pending',
-          b1: 'ready',
-          b2: 'ready',
-        },
-      },
-      {
-        id: 'm-4',
-        opponent: 'Baltic Core',
-        dateISO: getRelativeISODate(5),
-        time: '20:30',
-        format: 'BO1',
-        type: 'prac',
-        mapLabel: 'Cache (тест)',
-        responses: {
-          p1: 'pending',
-          p2: 'ready',
-          p3: 'out',
-          p4: 'pending',
-          p5: 'ready',
-          b1: 'ready',
-          b2: 'pending',
-        },
-      },
-    ],
-    maps,
-    demos: [
-      {
-        id: 'd-1',
-        title: 'Разбор атаки A против IronFive (13:9)',
-        url: 'https://www.faceit.com',
-        map: 'mirage',
-        body: 'Смотреть 4–9 раунды: хороший тайминг под смок джангл и быстрый размен из дворца.',
-        createdAt: getRelativeISODate(-1),
-      },
-      {
-        id: 'd-2',
-        title: 'Контроль мида и краба за CT',
-        url: 'https://www.youtube.com',
-        map: 'ancient',
-        body: 'Связка kaito + dante в дефолте. Молотов на вход в пещеру на 1:47.',
-        createdAt: getRelativeISODate(-3),
-      },
-      {
-        id: 'd-3',
-        title: 'Защита B: сетап через ранний смок',
-        url: 'https://www.hltv.org',
-        map: 'inferno',
-        body: 'Пересмотреть позиции volk при фаст-пуше банана на форс-бае.',
-        createdAt: getRelativeISODate(-5),
-      },
-      {
-        id: 'd-4',
-        title: 'Идеи для пистолетных раундов T',
-        url: '',
-        map: 'anubis',
-        body: 'Выход 4 человека через канал под быструю бомбу на B, люрк через мид с задержкой 8 секунд.',
-        createdAt: getRelativeISODate(-6),
-      },
-    ],
-    stats: {
-      wins: 14,
-      losses: 6,
-      streak: 3,
-      tournamentNote: 'ESEA Main · Сезон 52',
-    },
-  };
 }
 
 function isServerlessRuntime(): boolean {
@@ -336,52 +59,32 @@ function isServerlessRuntime(): boolean {
   );
 }
 
-function resolveDataFilePath(): { dataFile: string; seedSourceFile: string | null } {
+function resolveDataFilePath(): string {
   const configured = process.env.DATA_FILE?.trim();
-  const cwdPath = path.resolve(process.cwd(), 'data', 'teams-db.json');
 
   if (isServerlessRuntime()) {
-    const tmpTarget =
-      configured && path.isAbsolute(configured) && configured.startsWith(os.tmpdir())
-        ? configured
-        : path.join(os.tmpdir(), 'xfight-teams-db.json');
-
-    let seedSourceFile: string | null = null;
-    if (configured) {
-      const resolvedConfigured = path.resolve(configured);
-      if (resolvedConfigured !== tmpTarget && fs.existsSync(resolvedConfigured)) {
-        seedSourceFile = resolvedConfigured;
-      }
+    if (configured && path.isAbsolute(configured) && configured.startsWith(os.tmpdir())) {
+      return configured;
     }
-    if (!seedSourceFile && fs.existsSync(cwdPath)) {
-      seedSourceFile = cwdPath;
-    }
-    const rootTeamsJson = path.resolve(process.cwd(), 'teams.json');
-    if (!seedSourceFile && fs.existsSync(rootTeamsJson)) {
-      seedSourceFile = rootTeamsJson;
-    }
-
-    return { dataFile: tmpTarget, seedSourceFile };
+    return path.join(os.tmpdir(), 'teams-db.json');
   }
 
   if (configured) {
-    return { dataFile: path.resolve(configured), seedSourceFile: null };
+    return path.resolve(configured);
   }
-  return { dataFile: cwdPath, seedSourceFile: null };
+  return path.resolve(process.cwd(), 'data', 'teams-db.json');
 }
 
-const { dataFile: DATA_FILE, seedSourceFile: SEED_SOURCE_FILE } = resolveDataFilePath();
+const DATA_FILE = resolveDataFilePath();
 
 let cache: DatabaseSchema | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
 
-function createInitialDb(): DatabaseSchema {
+function createEmptyDb(): DatabaseSchema {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     users: {},
-    teams: {
-      [XFIGHT_TEAM_ID]: buildInitialXfightTeam(),
-    },
+    teams: {},
   };
 }
 
@@ -399,25 +102,8 @@ function isValidSchema(parsed: unknown): parsed is DatabaseSchema {
 export function getDb(): DatabaseSchema {
   if (cache) return cache;
 
-  if (!fs.existsSync(DATA_FILE) && SEED_SOURCE_FILE && fs.existsSync(SEED_SOURCE_FILE)) {
-    try {
-      const rawSeed = fs.readFileSync(SEED_SOURCE_FILE, 'utf8');
-      const parsedSeed = JSON.parse(rawSeed) as unknown;
-      if (isValidSchema(parsedSeed)) {
-        if (!parsedSeed.teams[XFIGHT_TEAM_ID]) {
-          parsedSeed.teams[XFIGHT_TEAM_ID] = buildInitialXfightTeam();
-        }
-        cache = parsedSeed;
-        persistBestEffort(cache);
-        return cache;
-      }
-    } catch {
-      // Fall through to default initialization
-    }
-  }
-
   if (!fs.existsSync(DATA_FILE)) {
-    cache = createInitialDb();
+    cache = createEmptyDb();
     persistBestEffort(cache);
     return cache;
   }
@@ -426,18 +112,14 @@ export function getDb(): DatabaseSchema {
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
     const parsed = JSON.parse(raw) as unknown;
     if (!isValidSchema(parsed)) {
-      cache = createInitialDb();
+      cache = createEmptyDb();
       persistBestEffort(cache);
       return cache;
-    }
-    if (!parsed.teams[XFIGHT_TEAM_ID]) {
-      parsed.teams[XFIGHT_TEAM_ID] = buildInitialXfightTeam();
-      persistBestEffort(parsed);
     }
     cache = parsed;
     return cache;
   } catch {
-    cache = createInitialDb();
+    cache = createEmptyDb();
     persistBestEffort(cache);
     return cache;
   }
@@ -554,7 +236,6 @@ export function buildTeamClientView(team: TeamRecord, myMember: TeamMember) {
     telegramGroupLinkedAt: team.telegramGroupLinkedAt,
     createdAt: team.createdAt,
     updatedAt: team.updatedAt,
-    migratedLocalAt: team.migratedLocalAt,
     mainRosterLimit: team.mainRosterLimit,
     members: team.members,
     matches: team.matches,

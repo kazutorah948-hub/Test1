@@ -64,7 +64,7 @@ const NAV_ITEMS: { id: TabId; label: string; icon: typeof CalendarDays }[] = [
   { id: 'settings', label: 'Команда', icon: Settings },
 ];
 
-const LAST_TEAM_KEY = 'xfight_last_selected_team_id';
+const LAST_TEAM_KEY = 'cs2_tracker_last_team_id';
 
 function readInitialInviteCode(): string {
   if (typeof window === 'undefined') return '';
@@ -75,19 +75,6 @@ function readInitialInviteCode(): string {
     return startParam.replace(/^join_/i, '').toUpperCase();
   }
   return '';
-}
-
-function readLegacyLocalState(): unknown | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw =
-      window.localStorage.getItem('xfight_cs2_state_v2') ??
-      window.localStorage.getItem('xfight_cs2_state_v1');
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
 }
 
 export default function App() {
@@ -142,31 +129,9 @@ export default function App() {
   const loadSelectedTeam = useCallback(
     async (teamId: string) => {
       const { team } = await api.getTeam(teamId);
-
-      // One-time automatic migration of existing localStorage x-fight data to server DB
-      if (
-        team.id === 'team-xfight' &&
-        team.myRole === 'manager' &&
-        !team.migratedLocalAt
-      ) {
-        const legacy = readLegacyLocalState();
-        if (legacy) {
-          try {
-            const migrated = await api.migrateLegacyLocal(team.id, legacy);
-            syncTeamState(migrated.team);
-            if (migrated.migrated) {
-              showToast('Локальные данные x-fight перенесены на сервер');
-            }
-            return;
-          } catch {
-            // Fall through with server seed
-          }
-        }
-      }
-
       syncTeamState(team);
     },
-    [showToast, syncTeamState]
+    [syncTeamState]
   );
 
   // Initialize Telegram WebApp SDK & authenticate with server
@@ -353,7 +318,7 @@ export default function App() {
         <header className="sticky top-0 z-30 bg-[#111214] border-b border-[#292D34] pt-safe">
           <div className="max-w-6xl mx-auto px-4 lg:px-6 h-12 lg:h-16 flex items-center justify-between">
             <span className="font-display text-2xl font-bold tracking-tight text-[#F5F6F7]">
-              {activeTeam ? activeTeam.name : 'Team Tracker'}
+              {activeTeam ? activeTeam.name : 'CS2 Team Tracker'}
             </span>
             {activeTeam && (
               <button

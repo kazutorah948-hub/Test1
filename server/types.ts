@@ -38,7 +38,7 @@ export interface TeamMember {
   gameRole: string;
   teamRole: TeamRole;
   squad: 'main' | 'bench';
-  source: 'manual' | 'invite' | 'telegram_bot' | 'migration';
+  source: 'manual' | 'invite' | 'telegram_bot';
   joinedAt: string;
 }
 
@@ -92,7 +92,6 @@ export interface TeamRecord {
   createdByUserId: string;
   createdAt: string;
   updatedAt: string;
-  migratedLocalAt: string | null;
   mainRosterLimit: number;
   members: TeamMember[];
   matches: MatchItem[];

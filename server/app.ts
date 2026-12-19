@@ -13,7 +13,6 @@ import {
 import {
   DEFAULT_MAPS,
   VALID_MAP_IDS,
-  XFIGHT_TEAM_ID,
   buildTeamClientView,
   canManageMatchesAndRoster,
   canManageTeam,
@@ -121,7 +120,7 @@ function findTeamByInviteCode(code: string): TeamRecord | null {
  * and by Vercel Serverless Functions (api/index.ts).
  */
 export function createApiApp() {
-  // Ensure initial DB exists & x-fight is preserved
+  // Ensure database storage is initialized (starts empty with no demo teams)
   getDb();
 
   const app = express();
@@ -234,7 +233,7 @@ export function createApiApp() {
     }
 
     const db = getDb();
-    const userId = 'preview-local-user';
+    const userId = 'preview-user';
     const now = new Date().toISOString();
     const requestedName = cleanString(req.body?.displayName, 24);
     const existing = db.users[userId];
@@ -243,7 +242,7 @@ export function createApiApp() {
       id: userId,
       telegramId: null,
       username: existing?.username ?? null,
-      firstName: requestedName || existing?.firstName || 'miraX',
+      firstName: requestedName || existing?.firstName || 'Manager',
       lastName: null,
       photoUrl: null,
       isPreviewUser: true,
@@ -252,17 +251,6 @@ export function createApiApp() {
     };
 
     db.users[userId] = user;
-
-    // On first preview launch, attach the preview user to migrated x-fight team as manager
-    const xfight = db.teams[XFIGHT_TEAM_ID];
-    if (xfight && !findMemberForUser(xfight, user)) {
-      const unclaimedManager = xfight.members.find(
-        (m) => m.id === 'p1' && m.userId === null && m.telegramId === null
-      );
-      if (unclaimedManager) {
-        unclaimedManager.userId = userId;
-      }
-    }
 
     await saveDb();
 
@@ -367,7 +355,6 @@ export function createApiApp() {
       createdByUserId: user.id,
       createdAt: now,
       updatedAt: now,
-      migratedLocalAt: null,
       mainRosterLimit: 5,
       members: [creatorMember],
       matches: [],
@@ -563,51 +550,6 @@ export function createApiApp() {
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
       res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
-    }
-  );
-
-  // One-time migration from legacy browser localStorage into server DB for x-fight
-  app.post(
-    '/api/teams/:teamId/migrate-local',
-    requireAuth,
-    async (req: AuthenticatedRequest, res: Response) => {
-      const ctx = resolveTeamAccess(req, res);
-      if (!ctx) return;
-      if (!canManageTeam(ctx.member.teamRole)) {
-        res.status(403).json({ error: 'Только менеджер может выполнить миграцию' });
-        return;
-      }
-      if (ctx.team.migratedLocalAt) {
-        res.json({ skipped: true, team: buildTeamClientView(ctx.team, ctx.member) });
-        return;
-      }
-
-      const legacy = req.body?.legacyState;
-      if (!legacy || typeof legacy !== 'object') {
-        res.status(400).json({ error: 'Нет данных для миграции' });
-        return;
-      }
-
-      if (Array.isArray(legacy.matches) && legacy.matches.length > 0) {
-        ctx.team.matches = legacy.matches.slice(0, 50);
-      }
-      if (Array.isArray(legacy.demos)) {
-        ctx.team.demos = legacy.demos.slice(0, 100);
-      }
-      if (Array.isArray(legacy.maps) && legacy.maps.length === 7) {
-        for (const lm of legacy.maps) {
-          const target = ctx.team.maps.find((m) => m.id === lm?.id);
-          if (target && VALID_MAP_STATUS.includes(lm?.status)) {
-            target.status = lm.status;
-          }
-        }
-      }
-
-      ctx.team.migratedLocalAt = new Date().toISOString();
-      ctx.team.updatedAt = ctx.team.migratedLocalAt;
-      await saveDb();
-
-      res.json({ migrated: true, team: buildTeamClientView(ctx.team, ctx.member) });
     }
   );
 

@@ -920,7 +920,7 @@ export function MatchesView({
                   setOpponent(e.target.value);
                   if (formError) setFormError('');
                 }}
-                placeholder="Например: Nordic Pulse"
+                placeholder="Введите название команды соперника"
                 className="w-full min-h-[46px] px-3.5 bg-[#181A1E] sm:bg-[#111214] border border-[#292D34] focus:border-[#B4FF39] rounded-[4px] text-sm text-[#F5F6F7] placeholder:text-[#6C727D] outline-none"
               />
               {formError && <p className="text-xs text-[#FF4D4F]">{formError}</p>}
