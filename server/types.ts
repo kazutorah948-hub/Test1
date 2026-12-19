@@ -15,7 +15,33 @@ export type CS2MapId =
 
 export type MatchType = 'prac' | 'official';
 
-export type MatchFormat = 'BO1' | 'BO3' | '2 карты' | '3 карты';
+export type MatchFormat = 'BO1' | 'BO3' | 'BO5' | '2 карты' | '3 карты';
+
+export type MatchStatus = 'upcoming' | 'completed';
+
+export type MatchResult = 'win' | 'loss' | 'draw';
+
+export interface PlayedMapResult {
+  mapId: CS2MapId;
+  ourScore: number;
+  opponentScore: number;
+}
+
+export type ActivityType =
+  | 'team'
+  | 'match'
+  | 'roster'
+  | 'demo'
+  | 'map'
+  | 'settings';
+
+export interface ActivityEntry {
+  id: string;
+  type: ActivityType;
+  text: string;
+  actorNick: string;
+  createdAt: string;
+}
 
 export interface UserRecord {
   id: string;
@@ -50,6 +76,11 @@ export interface MatchItem {
   format: MatchFormat;
   type: MatchType;
   mapLabel: string;
+  status?: MatchStatus;
+  ourScore?: number | null;
+  opponentScore?: number | null;
+  result?: MatchResult | null;
+  playedMaps?: PlayedMapResult[];
   responses: Record<string, RsvpStatus>;
 }
 
@@ -67,6 +98,7 @@ export interface DemoNote {
   url: string;
   map?: CS2MapId | '';
   body?: string;
+  pinned?: boolean;
   authorUserId?: string | null;
   authorNick?: string | null;
   createdAt: string;
@@ -84,6 +116,7 @@ export interface TeamRecord {
   name: string;
   tag: string;
   logoUrl: string | null;
+  brandColor?: string | null;
   inviteCode: string;
   inviteEnabled: boolean;
   telegramGroupId: string | null;
@@ -97,6 +130,7 @@ export interface TeamRecord {
   matches: MatchItem[];
   maps: MapEntry[];
   demos: DemoNote[];
+  activity?: ActivityEntry[];
   stats: TeamStats;
 }
 
@@ -111,6 +145,7 @@ export interface TeamSummary {
   name: string;
   tag: string;
   logoUrl: string | null;
+  brandColor: string | null;
   myRole: TeamRole;
   myMemberId: string;
   memberCount: number;

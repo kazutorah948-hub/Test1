@@ -1,79 +1,44 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, X, Minus, RotateCcw } from 'lucide-react';
-import type { CS2MapId, MapEntry, MapStatus } from '../types';
+import type { CS2MapId, MapEntry, MapStatus, MatchItem } from '../types';
+import { Button, MAP_MEDIA, SurfaceCard } from './ui';
 
 interface MapsViewProps {
   maps: MapEntry[];
+  matches: MatchItem[];
+  canManage: boolean;
   onCycleMapStatus: (mapId: CS2MapId) => void;
   onResetPool: () => void;
 }
 
-const MAP_VISUALS: Record<
-  CS2MapId,
-  { image?: string; fallbackClass: string; ambientTint: string }
-> = {
-  mirage: {
-    image: '/src/assets/images/map_mirage_bg_1797698330756.jpg',
-    fallbackClass: 'bg-gradient-to-br from-[#3A2B1D] via-[#211C17] to-[#131519]',
-    ambientTint: 'from-[#111214]/94 via-[#111214]/72 to-[#1D1610]/25',
-  },
-  dust2: {
-    image: '/src/assets/images/map_dust2_bg_1797698330803.jpg',
-    fallbackClass: 'bg-gradient-to-br from-[#4D361F] via-[#261E16] to-[#141416]',
-    ambientTint: 'from-[#111214]/94 via-[#111214]/70 to-[#291C10]/20',
-  },
-  ancient: {
-    image: '/src/assets/images/map_ancient_bg_1797698330984.jpg',
-    fallbackClass: 'bg-gradient-to-br from-[#173026] via-[#15201C] to-[#111214]',
-    ambientTint: 'from-[#111214]/94 via-[#111214]/68 to-[#0F2018]/22',
-  },
-  cache: {
-    image: '/src/assets/images/map_cache_bg_1797698330660.jpg',
-    fallbackClass: 'bg-gradient-to-br from-[#233036] via-[#1B2024] to-[#111214]',
-    ambientTint: 'from-[#111214]/94 via-[#111214]/70 to-[#182226]/24',
-  },
-  inferno: {
-    image: '/src/assets/images/map_inferno_bg_1797698332258.jpg',
-    fallbackClass: 'bg-gradient-to-br from-[#4A281E] via-[#251A17] to-[#111214]',
-    ambientTint: 'from-[#111214]/94 via-[#111214]/70 to-[#2B1710]/22',
-  },
-  anubis: {
-    fallbackClass:
-      'bg-[radial-gradient(ellipse_at_78%_28%,rgba(196,154,88,0.42),transparent_56%),radial-gradient(ellipse_at_88%_88%,rgba(34,116,120,0.34),transparent_58%),linear-gradient(135deg,#2E261B_0%,#1C1D1B_52%,#11191A_100%)]',
-    ambientTint: 'from-[#111214]/92 via-[#111214]/62 to-transparent',
-  },
-  nuke: {
-    image: '/src/assets/images/map_nuke_bg_1797698332358.jpg',
-    fallbackClass: 'bg-gradient-to-br from-[#1C2D3D] via-[#161C22] to-[#111214]',
-    ambientTint: 'from-[#111214]/94 via-[#111214]/68 to-[#12202E]/24',
-  },
-};
-
 const STATUS_META: Record<
   MapStatus,
-  { label: string; textClass: string; borderClass: string; badgeLineClass: string }
+  { label: string; badgeClass: string; borderClass: string }
 > = {
   play: {
     label: 'Играем',
-    textClass: 'text-[#B4FF39]',
-    borderClass: 'border-[#B4FF39]',
-    badgeLineClass: 'bg-[#B4FF39]',
+    badgeClass: 'brand-soft-bg brand-text brand-border border',
+    borderClass: 'brand-border',
   },
   ban: {
     label: 'Бан',
-    textClass: 'text-[#FF4D4F]',
-    borderClass: 'border-[#FF4D4F]/80',
-    badgeLineClass: 'bg-[#FF4D4F]',
+    badgeClass: 'bg-[#EF4444]/15 text-[#FCA5A5] border border-[#EF4444]/35',
+    borderClass: 'border-[#EF4444]/40',
   },
   none: {
     label: 'Не выбрано',
-    textClass: 'text-[#C2C7CF]',
-    borderClass: 'border-[#292D34] hover:border-[#434A55]',
-    badgeLineClass: 'bg-[#58606D]',
+    badgeClass: 'bg-black/55 text-[#A6B0BF] border border-white/15',
+    borderClass: 'border-white/[0.08] hover:border-white/20',
   },
 };
 
-export function MapsView({ maps, onCycleMapStatus, onResetPool }: MapsViewProps) {
+export function MapsView({
+  maps,
+  matches,
+  canManage,
+  onCycleMapStatus,
+  onResetPool,
+}: MapsViewProps) {
   const [filter, setFilter] = useState<'all' | MapStatus>('all');
   const [failedImages, setFailedImages] = useState<Partial<Record<CS2MapId, boolean>>>({});
 
@@ -81,55 +46,56 @@ export function MapsView({ maps, onCycleMapStatus, onResetPool }: MapsViewProps)
   const banCount = maps.filter((m) => m.status === 'ban').length;
   const noneCount = maps.filter((m) => m.status === 'none').length;
 
+  // Real per-map statistics computed strictly from completed matches' playedMaps
+  const mapStats = useMemo(() => {
+    const stats: Record<string, { played: number; wins: number; losses: number }> = {};
+    for (const m of matches) {
+      if (m.status !== 'completed' || !Array.isArray(m.playedMaps)) continue;
+      for (const pm of m.playedMaps) {
+        if (!stats[pm.mapId]) stats[pm.mapId] = { played: 0, wins: 0, losses: 0 };
+        stats[pm.mapId].played++;
+        if (pm.ourScore > pm.opponentScore) stats[pm.mapId].wins++;
+        else if (pm.ourScore < pm.opponentScore) stats[pm.mapId].losses++;
+      }
+    }
+    return stats;
+  }, [matches]);
+
   const visibleMaps =
     filter === 'all' ? maps : maps.filter((item) => item.status === filter);
 
   return (
     <div className="space-y-6">
-      {/* Header summary */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#292D34] pb-4">
-        <div className="space-y-1.5">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F5F6F7] leading-none">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F4F6F9] tracking-tight leading-none">
             Маппул CS2
           </h1>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#9AA0AA]">
-            <span>
-              Играем:{' '}
-              <strong className="font-mono-tabular text-[#B4FF39] font-semibold">
-                {playCount}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Бан:{' '}
-              <strong className="font-mono-tabular text-[#FF4D4F] font-semibold">
-                {banCount}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Не выбрано:{' '}
-              <strong className="font-mono-tabular text-[#F5F6F7] font-semibold">
-                {noneCount}
-              </strong>
-            </span>
-          </div>
+          <p className="text-xs sm:text-sm text-[#A6B0BF]">
+            Играем:{' '}
+            <strong className="font-mono-tabular brand-text">{playCount}</strong>
+            <span aria-hidden="true" className="mx-2 text-[#6B7482]">·</span>
+            Бан:{' '}
+            <strong className="font-mono-tabular text-[#FCA5A5]">{banCount}</strong>
+            <span aria-hidden="true" className="mx-2 text-[#6B7482]">·</span>
+            Не выбрано:{' '}
+            <strong className="font-mono-tabular text-[#F4F6F9]">{noneCount}</strong>
+          </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onResetPool}
-          className="lg:hidden self-start inline-flex items-center gap-2 min-h-[42px] px-3.5 rounded-[4px] border border-[#343942] bg-[#181A1E] hover:bg-[#1F2228] text-xs font-semibold text-[#F5F6F7] transition-colors cursor-pointer whitespace-nowrap"
-        >
-          <RotateCcw className="w-3.5 h-3.5 text-[#9AA0AA]" />
-          Сбросить пул
-        </button>
+        {canManage && (
+          <Button variant="secondary" size="md" onClick={onResetPool}>
+            <RotateCcw className="w-3.5 h-3.5 text-[#A6B0BF]" />
+            Сбросить пул
+          </Button>
+        )}
       </div>
 
-      {/* Filter bar + hint */}
+      {/* Filter bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div
-          className="inline-flex items-center gap-1 p-1 bg-[#181A1E] border border-[#292D34] rounded-[4px] self-start overflow-x-auto max-w-full"
+          className="inline-flex items-center p-1 rounded-xl bg-[#111318] border border-white/[0.08] self-start overflow-x-auto max-w-full"
           role="tablist"
           aria-label="Фильтр карт"
         >
@@ -149,10 +115,8 @@ export function MapsView({ maps, onCycleMapStatus, onResetPool }: MapsViewProps)
                 role="tab"
                 aria-selected={active}
                 onClick={() => setFilter(tab.id)}
-                className={`min-h-[38px] px-3 rounded-[3px] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[#B4FF39] text-[#111214]'
-                    : 'text-[#9AA0AA] hover:text-[#F5F6F7]'
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active ? 'brand-bg' : 'text-[#A6B0BF] hover:text-[#F4F6F9]'
                 }`}
               >
                 {tab.label}
@@ -161,65 +125,65 @@ export function MapsView({ maps, onCycleMapStatus, onResetPool }: MapsViewProps)
           })}
         </div>
 
-        <p className="text-xs text-[#6C727D]">
-          Нажмите на карту: Не выбрано → Играем → Бан
+        <p className="text-xs text-[#6B7482]">
+          {canManage
+            ? 'Нажмите на карту: Не выбрано → Играем → Бан'
+            : 'Статистика считается из завершённых матчей'}
         </p>
       </div>
 
-      {/* Wide atmospheric map cards */}
+      {/* Atmospheric Map Cards */}
       {visibleMaps.length === 0 ? (
-        <div className="border border-[#292D34] bg-[#181A1E] rounded-[4px] py-12 px-6 text-center">
-          <p className="text-sm text-[#9AA0AA] mb-4">
-            В этой категории пока нет карт.
-          </p>
-          <button
-            type="button"
-            onClick={() => setFilter('all')}
-            className="min-h-[44px] px-5 rounded-[4px] border border-[#343942] bg-[#1F2228] text-xs font-semibold text-[#F5F6F7] hover:bg-[#292D34] cursor-pointer"
-          >
+        <SurfaceCard className="rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm text-[#A6B0BF]">В этой категории пока нет карт.</p>
+          <Button variant="secondary" size="sm" onClick={() => setFilter('all')}>
             Показать все 7 карт
-          </button>
-        </div>
+          </Button>
+        </SurfaceCard>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-          {visibleMaps.map((map) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {visibleMaps.map((map, idx) => {
             const meta = STATUS_META[map.status];
-            const visual = MAP_VISUALS[map.id];
-            const showImage = Boolean(visual.image) && !failedImages[map.id];
+            const media = MAP_MEDIA[map.id] ?? MAP_MEDIA.mirage;
+            const showImage = Boolean(media.image) && !failedImages[map.id];
+            const st = mapStats[map.id];
+            const played = st?.played ?? 0;
+            const wins = st?.wins ?? 0;
+            const losses = st?.losses ?? 0;
+            const winrate = played > 0 ? Math.round((wins / played) * 100) : null;
 
             return (
               <button
                 key={map.id}
                 type="button"
                 onClick={() => onCycleMapStatus(map.id)}
+                style={{ animationDelay: `${idx * 40}ms` }}
                 aria-label={`${map.name}: статус ${meta.label}. Нажмите для переключения`}
-                className={`group relative w-full min-h-[124px] sm:min-h-[144px] overflow-hidden text-left border rounded-[4px] transition-all duration-150 cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B4FF39] ${visual.fallbackClass} ${meta.borderClass}`}
+                className={`group stagger-item relative w-full min-h-[168px] overflow-hidden text-left border rounded-2xl transition-all duration-200 cursor-pointer active:scale-[0.99] shadow-[0_10px_28px_rgba(0,0,0,0.36)] ${media.fallbackClass} ${meta.borderClass}`}
               >
-                {/* Atmospheric photo background */}
                 {showImage && (
                   <img
-                    src={visual.image}
-                    alt={`Атмосфера карты ${map.name}`}
+                    src={media.image}
+                    alt={`Карта ${map.name}`}
                     referrerPolicy="no-referrer"
                     onError={() =>
                       setFailedImages((prev) => ({ ...prev, [map.id]: true }))
                     }
-                    className={`absolute inset-0 w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03] pointer-events-none ${
+                    className={`absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.05] pointer-events-none ${
                       map.status === 'ban'
-                        ? 'grayscale opacity-40'
+                        ? 'grayscale opacity-35'
                         : map.status === 'play'
-                          ? 'opacity-75'
-                          : 'opacity-55'
+                          ? 'opacity-70'
+                          : 'opacity-50'
                     }`}
                   />
                 )}
 
-                {/* Stylized architectural sandstone pattern accent for Anubis */}
                 {map.id === 'anubis' && (
                   <svg
                     aria-hidden="true"
                     viewBox="0 0 240 120"
-                    className="absolute right-0 bottom-0 h-full w-auto opacity-20 pointer-events-none"
+                    className="absolute right-0 bottom-0 h-full w-auto opacity-25 pointer-events-none"
                     fill="none"
                   >
                     <path
@@ -227,68 +191,69 @@ export function MapsView({ maps, onCycleMapStatus, onResetPool }: MapsViewProps)
                       stroke="#D4AE6E"
                       strokeWidth="1.5"
                     />
-                    <path
-                      d="M0 98H240M20 108H240"
-                      stroke="#39959A"
-                      strokeWidth="1"
-                      strokeOpacity="0.6"
-                    />
                   </svg>
                 )}
 
-                {/* Dark left-to-right readability scrim */}
+                {/* Readability scrim */}
                 <div
                   aria-hidden="true"
-                  className={`absolute inset-0 bg-gradient-to-r pointer-events-none ${visual.ambientTint}`}
+                  className={`absolute inset-0 bg-gradient-to-t pointer-events-none ${media.scrimClass}`}
                 />
 
-                {/* Large semi-transparent map name watermark */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none select-none font-display font-bold text-6xl sm:text-7xl tracking-tight text-white/[0.08] leading-none absolute -right-1 bottom-1 uppercase"
-                >
-                  {map.name}
-                </span>
-
-                {/* Subtle status tone tint bar at bottom edge */}
-                <div
-                  aria-hidden="true"
-                  className={`absolute bottom-0 left-0 right-0 h-[2px] ${
-                    map.status === 'none' ? 'opacity-0' : 'opacity-100'
-                  } ${meta.badgeLineClass}`}
-                />
-
-                {/* Card Foreground Content */}
-                <div className="relative z-10 h-full p-4 sm:p-5 flex flex-col justify-between gap-3">
+                {/* Content */}
+                <div className="relative z-10 h-full p-4 sm:p-5 flex flex-col justify-between gap-4">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="font-display text-3xl sm:text-[34px] font-bold leading-none text-[#F5F6F7] tracking-tight">
+                    <div>
+                      <h2 className="font-display text-3xl font-bold leading-none text-[#F4F6F9] tracking-tight">
                         {map.name}
                       </h2>
-                      <p className="text-[11px] font-mono-tabular text-[#9AA0AA] mt-1">
+                      <p className="text-[11px] font-mono-tabular text-[#A6B0BF] mt-1">
                         {map.code}
                       </p>
                     </div>
-
                     <span
-                      className={`inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 whitespace-nowrap bg-[#111214]/80 border px-2.5 py-1 rounded-[3px] ${
-                        map.status === 'play'
-                          ? 'border-[#B4FF39]/60 text-[#B4FF39]'
-                          : map.status === 'ban'
-                            ? 'border-[#FF4D4F]/60 text-[#FF4D4F]'
-                            : 'border-[#343942] text-[#C2C7CF]'
-                      }`}
+                      className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg backdrop-blur-md shrink-0 ${meta.badgeClass}`}
                     >
-                      {map.status === 'play' && <Check className="w-3.5 h-3.5" />}
-                      {map.status === 'ban' && <X className="w-3.5 h-3.5" />}
-                      {map.status === 'none' && <Minus className="w-3.5 h-3.5" />}
-                      <span>{meta.label}</span>
+                      {map.status === 'play' && <Check className="w-3 h-3" />}
+                      {map.status === 'ban' && <X className="w-3 h-3" />}
+                      {map.status === 'none' && <Minus className="w-3 h-3" />}
+                      {meta.label}
                     </span>
                   </div>
 
-                  <p className="text-xs sm:text-sm text-[#D1D5DC] leading-snug max-w-[78%] line-clamp-2">
-                    {map.note}
-                  </p>
+                  {/* Real per-map stats */}
+                  <div className="space-y-1.5 pt-2 border-t border-white/10">
+                    {winrate !== null ? (
+                      <>
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-[#A6B0BF] font-mono-tabular">
+                            {played} игр · <span className="text-[#4ADE80]">{wins}W</span> /{' '}
+                            <span className="text-[#FCA5A5]">{losses}L</span>
+                          </span>
+                          <span className="font-mono-tabular font-semibold text-[#F4F6F9]">
+                            {winrate}%
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            style={{ width: `${winrate}%` }}
+                            className="h-full rounded-full transition-all duration-300"
+                            data-tone={winrate >= 50 ? 'win' : 'loss'}
+                          >
+                            <div
+                              className={`w-full h-full ${
+                                winrate >= 50 ? 'bg-[#22C55E]' : 'bg-[#EF4444]'
+                              }`}
+                            />
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-xs text-[#A6B0BF]">
+                        {map.note || 'Нет данных'}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </button>
             );

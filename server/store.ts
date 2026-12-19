@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {
+  ActivityEntry,
+  ActivityType,
   CS2MapId,
   DatabaseSchema,
   MapEntry,
@@ -169,6 +171,23 @@ export function findMemberForUser(
   );
 }
 
+export function appendActivity(
+  team: TeamRecord,
+  type: ActivityType,
+  text: string,
+  actorNick: string
+): void {
+  const entry: ActivityEntry = {
+    id: generateEntityId('act'),
+    type,
+    text: text.slice(0, 140),
+    actorNick: actorNick.slice(0, 28),
+    createdAt: new Date().toISOString(),
+  };
+  const existing = Array.isArray(team.activity) ? team.activity : [];
+  team.activity = [entry, ...existing].slice(0, 40);
+}
+
 export function getTeamsForUser(user: UserRecord): TeamSummary[] {
   const db = getDb();
   const summaries: TeamSummary[] = [];
@@ -179,13 +198,17 @@ export function getTeamsForUser(user: UserRecord): TeamSummary[] {
 
     const mainMembers = team.members.filter((m) => m.squad === 'main');
     const benchMembers = team.members.filter((m) => m.squad === 'bench');
-    const nextMatchRaw = team.matches[0] ?? null;
+    const nextMatchRaw =
+      team.matches.find((m) => (m.status ?? 'upcoming') !== 'completed') ??
+      team.matches[0] ??
+      null;
 
     summaries.push({
       id: team.id,
       name: team.name,
       tag: team.tag,
       logoUrl: team.logoUrl,
+      brandColor: team.brandColor ?? null,
       myRole: member.teamRole,
       myMemberId: member.id,
       memberCount: team.members.length,
@@ -229,6 +252,7 @@ export function buildTeamClientView(team: TeamRecord, myMember: TeamMember) {
     name: team.name,
     tag: team.tag,
     logoUrl: team.logoUrl,
+    brandColor: team.brandColor ?? null,
     inviteCode: canSeeInvite ? team.inviteCode : null,
     inviteEnabled: team.inviteEnabled,
     telegramGroupId: team.telegramGroupId,
@@ -241,6 +265,7 @@ export function buildTeamClientView(team: TeamRecord, myMember: TeamMember) {
     matches: team.matches,
     maps: team.maps,
     demos: team.demos,
+    activity: Array.isArray(team.activity) ? team.activity : [],
     stats: team.stats,
     myMemberId: myMember.id,
     myRole: myMember.teamRole,

@@ -13,6 +13,7 @@ import {
 import {
   DEFAULT_MAPS,
   VALID_MAP_IDS,
+  appendActivity,
   buildTeamClientView,
   canManageMatchesAndRoster,
   canManageTeam,
@@ -32,7 +33,10 @@ import type {
   MapStatus,
   MatchFormat,
   MatchItem,
+  MatchResult,
+  MatchStatus,
   MatchType,
+  PlayedMapResult,
   RsvpStatus,
   TeamMember,
   TeamRecord,
@@ -43,8 +47,19 @@ import type {
 const VALID_TEAM_ROLES: TeamRole[] = ['manager', 'coach', 'captain', 'player'];
 const VALID_RSVP: RsvpStatus[] = ['ready', 'late', 'out', 'pending'];
 const VALID_MAP_STATUS: MapStatus[] = ['none', 'play', 'ban'];
-const VALID_MATCH_FORMATS: MatchFormat[] = ['BO1', 'BO3', '2 карты', '3 карты'];
+const VALID_MATCH_FORMATS: MatchFormat[] = ['BO1', 'BO3', 'BO5', '2 карты', '3 карты'];
 const VALID_MATCH_TYPES: MatchType[] = ['prac', 'official'];
+const VALID_MATCH_STATUSES: MatchStatus[] = ['upcoming', 'completed'];
+const VALID_MATCH_RESULTS: MatchResult[] = ['win', 'loss', 'draw'];
+
+function sanitizeHexColor(raw: unknown): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toUpperCase();
+  return undefined;
+}
 
 function todayISO(): string {
   const now = new Date();
@@ -342,11 +357,14 @@ export function createApiApp() {
       joinedAt: now,
     };
 
+    const brandColor = sanitizeHexColor(req.body?.brandColor) ?? null;
+
     const newTeam: TeamRecord = {
       id: teamId,
       name,
       tag,
       logoUrl,
+      brandColor,
       inviteCode: generateInviteCode(),
       inviteEnabled: true,
       telegramGroupId: null,
@@ -360,6 +378,7 @@ export function createApiApp() {
       matches: [],
       maps: DEFAULT_MAPS.map((m) => ({ ...m })),
       demos: [],
+      activity: [],
       stats: {
         wins: 0,
         losses: 0,
@@ -367,6 +386,8 @@ export function createApiApp() {
         tournamentNote: '',
       },
     };
+
+    appendActivity(newTeam, 'team', `Команда ${name} создана`, creatorMember.nick);
 
     const db = getDb();
     db.teams[teamId] = newTeam;
@@ -413,6 +434,7 @@ export function createApiApp() {
         joinedAt: now,
       };
       team.members.push(member);
+      appendActivity(team, 'roster', `${member.nick} вступил в команду`, member.nick);
       team.updatedAt = now;
       await saveDb();
     }
@@ -468,6 +490,15 @@ export function createApiApp() {
       team.logoUrl = logoUrl;
     }
 
+    if (req.body?.brandColor !== undefined) {
+      const nextColor = sanitizeHexColor(req.body.brandColor);
+      if (nextColor === undefined) {
+        res.status(400).json({ error: 'Некорректный HEX-цвет бренда' });
+        return;
+      }
+      team.brandColor = nextColor;
+    }
+
     if (typeof req.body?.inviteEnabled === 'boolean') {
       team.inviteEnabled = req.body.inviteEnabled;
     }
@@ -494,6 +525,7 @@ export function createApiApp() {
       team.telegramGroupTitle = cleanString(req.body.telegramGroupTitle, 80) || null;
     }
 
+    appendActivity(team, 'settings', 'Обновлён профиль команды', ctx.member.nick);
     team.updatedAt = new Date().toISOString();
     await saveDb();
 
@@ -627,6 +659,12 @@ export function createApiApp() {
       for (const match of ctx.team.matches) {
         match.responses[member.id] = 'pending';
       }
+      appendActivity(
+        ctx.team,
+        'roster',
+        `Добавлен игрок ${member.nick} (${squad === 'main' ? 'основа' : 'запас'})`,
+        ctx.member.nick
+      );
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
 
@@ -657,6 +695,12 @@ export function createApiApp() {
 
       mainMember.squad = 'bench';
       benchMember.squad = 'main';
+      appendActivity(
+        ctx.team,
+        'roster',
+        `Замена: ${benchMember.nick} → основа, ${mainMember.nick} → запас`,
+        ctx.member.nick
+      );
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
 
@@ -767,6 +811,7 @@ export function createApiApp() {
       for (const match of ctx.team.matches) {
         delete match.responses[target.id];
       }
+      appendActivity(ctx.team, 'roster', `Удалён участник ${target.nick}`, ctx.member.nick);
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
 
@@ -823,14 +868,148 @@ export function createApiApp() {
         format,
         type,
         mapLabel,
+        status: 'upcoming',
+        ourScore: null,
+        opponentScore: null,
+        result: null,
+        playedMaps: [],
         responses,
       };
 
       ctx.team.matches.unshift(match);
+      appendActivity(
+        ctx.team,
+        'match',
+        `Запланирован матч против ${opponent} (${dateISO})`,
+        ctx.member.nick
+      );
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
 
       res.status(201).json({
+        team: buildTeamClientView(ctx.team, ctx.member),
+        teams: getTeamsForUser(ctx.user),
+      });
+    }
+  );
+
+  app.patch(
+    '/api/teams/:teamId/matches/:matchId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Изменять матчи могут менеджер, тренер или капитан' });
+        return;
+      }
+
+      const match = ctx.team.matches.find((m) => m.id === req.params.matchId);
+      if (!match) {
+        res.status(404).json({ error: 'Матч не найден' });
+        return;
+      }
+
+      if (req.body?.opponent !== undefined) {
+        const opponent = cleanString(req.body.opponent, 60);
+        if (!opponent) {
+          res.status(400).json({ error: 'Укажите название соперника' });
+          return;
+        }
+        match.opponent = opponent;
+      }
+      if (req.body?.dateISO !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.dateISO))) {
+        match.dateISO = String(req.body.dateISO);
+      }
+      if (req.body?.time !== undefined && /^\d{2}:\d{2}$/.test(String(req.body.time))) {
+        match.time = String(req.body.time);
+      }
+      if (req.body?.format !== undefined && VALID_MATCH_FORMATS.includes(req.body.format)) {
+        match.format = req.body.format;
+      }
+      if (req.body?.type !== undefined && VALID_MATCH_TYPES.includes(req.body.type)) {
+        match.type = req.body.type;
+      }
+      if (req.body?.mapLabel !== undefined) {
+        match.mapLabel = cleanString(req.body.mapLabel, 80) || 'Уточняется';
+      }
+
+      if (req.body?.status !== undefined) {
+        if (!VALID_MATCH_STATUSES.includes(req.body.status)) {
+          res.status(400).json({ error: 'Недопустимый статус матча' });
+          return;
+        }
+        match.status = req.body.status;
+      }
+
+      if (req.body?.ourScore !== undefined) {
+        if (req.body.ourScore === null || req.body.ourScore === '') {
+          match.ourScore = null;
+        } else {
+          const n = Number(req.body.ourScore);
+          if (Number.isFinite(n) && n >= 0 && n <= 99) {
+            match.ourScore = Math.floor(n);
+          }
+        }
+      }
+
+      if (req.body?.opponentScore !== undefined) {
+        if (req.body.opponentScore === null || req.body.opponentScore === '') {
+          match.opponentScore = null;
+        } else {
+          const n = Number(req.body.opponentScore);
+          if (Number.isFinite(n) && n >= 0 && n <= 99) {
+            match.opponentScore = Math.floor(n);
+          }
+        }
+      }
+
+      if (req.body?.result !== undefined) {
+        if (req.body.result === null || req.body.result === '') {
+          match.result = null;
+        } else if (VALID_MATCH_RESULTS.includes(req.body.result)) {
+          match.result = req.body.result;
+        } else {
+          res.status(400).json({ error: 'Недопустимый результат матча' });
+          return;
+        }
+      }
+
+      if (req.body?.playedMaps !== undefined) {
+        if (!Array.isArray(req.body.playedMaps)) {
+          res.status(400).json({ error: 'playedMaps должен быть массивом' });
+          return;
+        }
+        const cleanedMaps: PlayedMapResult[] = [];
+        for (const item of req.body.playedMaps.slice(0, 5)) {
+          const mapId = item?.mapId as CS2MapId;
+          if (!VALID_MAP_IDS.includes(mapId)) continue;
+          const ourScore = Number(item?.ourScore);
+          const opponentScore = Number(item?.opponentScore);
+          if (!Number.isFinite(ourScore) || !Number.isFinite(opponentScore)) continue;
+          cleanedMaps.push({
+            mapId,
+            ourScore: Math.max(0, Math.min(99, Math.floor(ourScore))),
+            opponentScore: Math.max(0, Math.min(99, Math.floor(opponentScore))),
+          });
+        }
+        match.playedMaps = cleanedMaps;
+      }
+
+      const resultLabel =
+        match.status === 'completed'
+          ? `Результат vs ${match.opponent}${
+              match.ourScore != null && match.opponentScore != null
+                ? ` (${match.ourScore}:${match.opponentScore})`
+                : ''
+            }`
+          : `Обновлён матч vs ${match.opponent}`;
+      appendActivity(ctx.team, 'match', resultLabel, ctx.member.nick);
+
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.json({
         team: buildTeamClientView(ctx.team, ctx.member),
         teams: getTeamsForUser(ctx.user),
       });
@@ -848,7 +1027,11 @@ export function createApiApp() {
         return;
       }
 
+      const removed = ctx.team.matches.find((m) => m.id === req.params.matchId);
       ctx.team.matches = ctx.team.matches.filter((m) => m.id !== req.params.matchId);
+      if (removed) {
+        appendActivity(ctx.team, 'match', `Удалён матч vs ${removed.opponent}`, ctx.member.nick);
+      }
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
 
@@ -935,6 +1118,14 @@ export function createApiApp() {
         entry.note = cleanString(req.body.note, 200);
       }
 
+      appendActivity(
+        ctx.team,
+        'map',
+        `Маппул: ${entry.name} → ${
+          entry.status === 'play' ? 'играем' : entry.status === 'ban' ? 'бан' : 'не выбрано'
+        }`,
+        ctx.member.nick
+      );
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
       res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
@@ -953,6 +1144,7 @@ export function createApiApp() {
       }
 
       ctx.team.maps = ctx.team.maps.map((m) => ({ ...m, status: 'none' }));
+      appendActivity(ctx.team, 'map', 'Статусы маппула сброшены', ctx.member.nick);
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
       res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
@@ -988,12 +1180,19 @@ export function createApiApp() {
         url,
         map: mapVal,
         body: cleanString(req.body?.body, 2000),
+        pinned: Boolean(req.body?.pinned),
         authorUserId: ctx.user.id,
         authorNick: ctx.member.nick,
         createdAt: todayISO(),
       };
 
       ctx.team.demos.unshift(demo);
+      appendActivity(
+        ctx.team,
+        'demo',
+        `Добавлена ${url ? 'демка' : 'заметка'}: ${title}`,
+        ctx.member.nick
+      );
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
       res.status(201).json({ team: buildTeamClientView(ctx.team, ctx.member) });
@@ -1041,6 +1240,9 @@ export function createApiApp() {
       if (req.body?.body !== undefined) {
         demo.body = cleanString(req.body.body, 2000);
       }
+      if (typeof req.body?.pinned === 'boolean') {
+        demo.pinned = req.body.pinned;
+      }
 
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
@@ -1068,6 +1270,7 @@ export function createApiApp() {
       }
 
       ctx.team.demos = ctx.team.demos.filter((d) => d.id !== demo.id);
+      appendActivity(ctx.team, 'demo', `Удалена запись: ${demo.title}`, ctx.member.nick);
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
       res.json({ team: buildTeamClientView(ctx.team, ctx.member) });

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { PLAYER_ROLES } from '../types';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
+import { Button } from './ui';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -50,7 +51,7 @@ export function ProfileModal({
         <div className="space-y-1.5">
           <label
             htmlFor="profile-nick"
-            className="text-xs font-medium text-[#9AA0AA] block"
+            className="text-xs font-medium text-[#A6B0BF] block"
           >
             Никнейм
           </label>
@@ -65,24 +66,24 @@ export function ProfileModal({
             }}
             placeholder="Ваш ник в CS2"
             maxLength={24}
-            className="w-full min-h-[46px] px-3.5 bg-[#181A1E] sm:bg-[#111214] border border-[#292D34] focus:border-[#B4FF39] rounded-[4px] text-sm text-[#F5F6F7] placeholder:text-[#6C727D] outline-none"
+            className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none transition-colors"
           />
-          {error && <p className="text-xs text-[#FF4D4F]">{error}</p>}
+          {error && <p className="text-xs text-[#FCA5A5]">{error}</p>}
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="profile-role"
-            className="text-xs font-medium text-[#9AA0AA] block"
+            className="text-xs font-medium text-[#A6B0BF] block"
           >
-            Роль в команде
+            Игровая роль
           </label>
           <select
             id="profile-role"
             value={role}
             onFocus={scrollFieldIntoView}
             onChange={(e) => setRole(e.target.value)}
-            className="w-full min-h-[46px] px-3 bg-[#181A1E] sm:bg-[#111214] border border-[#292D34] focus:border-[#B4FF39] rounded-[4px] text-sm text-[#F5F6F7] outline-none"
+            className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none transition-colors"
           >
             {PLAYER_ROLES.map((item) => (
               <option key={item} value={item}>
@@ -92,24 +93,17 @@ export function ProfileModal({
           </select>
         </div>
 
-        <p className="text-xs text-[#6C727D]">
-          Ник и роль сохраняются локально и сразу подставляются в состав и ответы на матчи.
+        <p className="text-xs text-[#6B7482] leading-relaxed">
+          Ник и роль синхронизируются с составом команды и вашими ответами на матчи.
         </p>
 
-        <div className="pt-3 flex gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 min-h-[48px] rounded-[4px] border border-[#343942] bg-[#1F2228] text-sm font-semibold text-[#F5F6F7] hover:bg-[#292D34] transition-colors cursor-pointer"
-          >
+        <div className="pt-2 flex gap-2.5">
+          <Button variant="secondary" size="lg" onClick={onClose} className="flex-1">
             Отмена
-          </button>
-          <button
-            type="submit"
-            className="flex-1 min-h-[48px] rounded-[4px] bg-[#B4FF39] hover:bg-[#C5FF63] text-sm font-semibold text-[#111214] transition-colors cursor-pointer"
-          >
+          </Button>
+          <Button type="submit" variant="primary" size="lg" className="flex-1">
             Сохранить
-          </button>
+          </Button>
         </div>
       </form>
     </ModalSheet>

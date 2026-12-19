@@ -1,4 +1,4 @@
-export type TabId = 'matches' | 'maps' | 'demos' | 'settings';
+export type TabId = 'dashboard' | 'matches' | 'maps' | 'demos' | 'settings';
 
 export type UserMode = 'player' | 'manager';
 
@@ -18,6 +18,34 @@ export type CS2MapId =
   | 'nuke';
 
 export type MatchType = 'prac' | 'official';
+
+export type MatchFormat = 'BO1' | 'BO3' | 'BO5' | '2 карты' | '3 карты';
+
+export type MatchStatus = 'upcoming' | 'completed';
+
+export type MatchResult = 'win' | 'loss' | 'draw';
+
+export interface PlayedMapResult {
+  mapId: CS2MapId;
+  ourScore: number;
+  opponentScore: number;
+}
+
+export type ActivityType =
+  | 'team'
+  | 'match'
+  | 'roster'
+  | 'demo'
+  | 'map'
+  | 'settings';
+
+export interface ActivityEntry {
+  id: string;
+  type: ActivityType;
+  text: string;
+  actorNick: string;
+  createdAt: string;
+}
 
 export const PLAYER_ROLES = [
   'Капитан',
@@ -77,9 +105,14 @@ export interface MatchItem {
   opponent: string;
   dateISO: string;
   time: string;
-  format: 'BO1' | 'BO3' | '2 карты' | '3 карты';
+  format: MatchFormat;
   type: MatchType;
   mapLabel: string;
+  status?: MatchStatus;
+  ourScore?: number | null;
+  opponentScore?: number | null;
+  result?: MatchResult | null;
+  playedMaps?: PlayedMapResult[];
   responses: Record<string, RsvpStatus>;
 }
 
@@ -97,6 +130,7 @@ export interface DemoNote {
   url: string;
   map?: CS2MapId | '';
   body?: string;
+  pinned?: boolean;
   authorUserId?: string | null;
   authorNick?: string | null;
   createdAt: string;
@@ -114,6 +148,7 @@ export interface TeamSummary {
   name: string;
   tag: string;
   logoUrl: string | null;
+  brandColor: string | null;
   myRole: TeamRole;
   myMemberId: string;
   memberCount: number;
@@ -134,6 +169,7 @@ export interface TeamDetail {
   name: string;
   tag: string;
   logoUrl: string | null;
+  brandColor: string | null;
   inviteCode: string | null;
   inviteEnabled: boolean;
   telegramGroupId: string | null;
@@ -146,6 +182,7 @@ export interface TeamDetail {
   matches: MatchItem[];
   maps: MapEntry[];
   demos: DemoNote[];
+  activity: ActivityEntry[];
   stats: TeamStats;
   myMemberId: string;
   myRole: TeamRole;

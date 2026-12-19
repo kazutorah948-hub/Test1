@@ -100,6 +100,7 @@ export const api = {
     name: string;
     tag: string;
     logoUrl?: string | null;
+    brandColor?: string | null;
     creatorNick?: string;
     creatorGameRole?: string;
   }) =>
@@ -123,6 +124,7 @@ export const api = {
       name: string;
       tag: string;
       logoUrl: string | null;
+      brandColor: string | null;
       inviteEnabled: boolean;
       telegramGroupId: string;
       telegramGroupTitle: string;
@@ -216,6 +218,19 @@ export const api = {
       `/api/teams/${encodeURIComponent(teamId)}/matches`,
       {
         method: 'POST',
+        body: JSON.stringify(data),
+      }
+    ),
+
+  updateMatch: (
+    teamId: string,
+    matchId: string,
+    data: Partial<Omit<MatchItem, 'id' | 'responses'>>
+  ) =>
+    request<{ team: TeamDetail; teams: TeamSummary[] }>(
+      `/api/teams/${encodeURIComponent(teamId)}/matches/${encodeURIComponent(matchId)}`,
+      {
+        method: 'PATCH',
         body: JSON.stringify(data),
       }
     ),

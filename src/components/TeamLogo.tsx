@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface TeamLogoProps {
   name: string;
@@ -6,16 +6,22 @@ interface TeamLogoProps {
   logoUrl: string | null;
   sizeClass?: string;
   textClass?: string;
+  roundedClass?: string;
 }
 
 export function TeamLogo({
   name,
   tag,
   logoUrl,
-  sizeClass = 'w-8 h-8',
+  sizeClass = 'w-9 h-9',
   textClass = 'text-xs',
+  roundedClass = 'rounded-xl',
 }: TeamLogoProps) {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [logoUrl]);
 
   const safeSrc =
     logoUrl &&
@@ -26,22 +32,26 @@ export function TeamLogo({
 
   if (safeSrc && !imgFailed) {
     return (
-      <img
-        src={safeSrc}
-        alt={`Логотип ${name}`}
-        referrerPolicy="no-referrer"
-        onError={() => setImgFailed(true)}
-        className={`${sizeClass} rounded-[4px] object-cover border border-[#292D34] bg-[#181A1E] shrink-0`}
-      />
+      <div
+        className={`${sizeClass} ${roundedClass} overflow-hidden border border-white/10 bg-[#171A21] shrink-0 shadow-[0_6px_18px_rgba(0,0,0,0.32)]`}
+      >
+        <img
+          src={safeSrc}
+          alt={`Логотип ${name}`}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      </div>
     );
   }
 
   return (
     <div
       aria-hidden="true"
-      className={`${sizeClass} rounded-[4px] bg-[#1F2228] border border-[#343942] flex items-center justify-center font-display font-bold tracking-tight text-[#B4FF39] shrink-0 select-none ${textClass}`}
+      className={`${sizeClass} ${roundedClass} brand-soft-bg brand-border brand-text border flex items-center justify-center font-display font-bold tracking-tight shrink-0 select-none ${textClass}`}
     >
-      {(tag || name).slice(0, 2).toUpperCase()}
+      {(tag || name || 'TM').slice(0, 2).toUpperCase()}
     </div>
   );
 }

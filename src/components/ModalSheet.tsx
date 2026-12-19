@@ -27,9 +27,9 @@ export function scrollFieldIntoView(
 }
 
 /**
- * Full-screen mobile dialog (`fixed inset-0 z-50 bg-[#111214] flex flex-col`) with only a compact
+ * Full-screen mobile dialog (`fixed inset-0 z-50 bg-[#0A0B0E] flex flex-col`) with a compact
  * pinned 52px header and a single scrollable body container (no fixed bottom footer).
- * On desktop (`sm:`), renders cleanly centered over a dark backdrop.
+ * On desktop (`sm:`), renders cleanly centered over a frosted backdrop.
  */
 export function ModalSheet({
   title,
@@ -38,7 +38,6 @@ export function ModalSheet({
   maxWidthClass = 'sm:max-w-lg',
   children,
 }: ModalSheetProps) {
-  // Lock background page scroll while modal is open
   useEffect(() => {
     const prevBodyOverflow = document.body.style.overflow;
     const prevHtmlOverflow = document.documentElement.style.overflow;
@@ -50,7 +49,6 @@ export function ModalSheet({
     };
   }, []);
 
-  // Close on Escape key
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -61,22 +59,22 @@ export function ModalSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#111214] sm:bg-black/80 flex flex-col sm:items-center sm:justify-center sheet-backdrop"
+      className="fixed inset-0 z-50 bg-[#0A0B0E] sm:bg-black/70 sm:backdrop-blur-md flex flex-col sm:items-center sm:justify-center sm:p-4 sheet-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
       onClick={onClose}
     >
       <div
-        className={`w-full h-full sm:h-auto ${maxWidthClass} sm:max-h-[88dvh] bg-[#111214] sm:bg-[#181A1E] sm:border sm:border-[#292D34] sm:rounded-[4px] flex flex-col overflow-hidden`}
+        className={`w-full h-full sm:h-auto ${maxWidthClass} sm:max-h-[88dvh] bg-[#0A0B0E] sm:bg-[#111318] sm:border sm:border-white/10 sm:rounded-2xl sm:shadow-[0_24px_70px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden sheet-panel`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Compact pinned header (~52px) */}
-        <header className="shrink-0 bg-[#111214] sm:bg-[#181A1E] border-b border-[#292D34] pt-safe">
+        <header className="shrink-0 bg-[#0A0B0E] sm:bg-[#111318] border-b border-white/[0.08] pt-safe">
           <div className="h-[52px] px-4 sm:px-5 flex items-center justify-between gap-3">
             <h2
               id={titleId}
-              className="font-display text-2xl font-semibold text-[#F5F6F7] leading-none truncate"
+              className="font-display text-xl sm:text-2xl font-semibold text-[#F4F6F9] tracking-tight leading-none truncate"
             >
               {title}
             </h2>
@@ -84,7 +82,7 @@ export function ModalSheet({
               type="button"
               onClick={onClose}
               aria-label="Закрыть"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#9AA0AA] hover:text-[#F5F6F7] cursor-pointer -mr-2 shrink-0"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[#A6B0BF] hover:text-[#F4F6F9] hover:bg-white/[0.05] transition-colors cursor-pointer -mr-2 shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
