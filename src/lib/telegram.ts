@@ -15,6 +15,7 @@ export interface TelegramWebApp {
   initData?: string;
   initDataUnsafe?: {
     user?: TelegramUser;
+    start_param?: string;
   };
   version?: string;
   platform?: string;
@@ -46,6 +47,15 @@ export function getTelegramWebApp(): TelegramWebApp | null {
   return window.Telegram?.WebApp ?? null;
 }
 
+export function getTelegramInitData(): string {
+  return getTelegramWebApp()?.initData?.trim() ?? '';
+}
+
+export function getTelegramStartParam(): string | null {
+  const param = getTelegramWebApp()?.initDataUnsafe?.start_param;
+  return param ? String(param).trim() : null;
+}
+
 export function initTelegramWebApp(): () => void {
   const tg = getTelegramWebApp();
 
@@ -67,7 +77,7 @@ export function initTelegramWebApp(): () => void {
       tg.expand();
       tg.setHeaderColor?.('#111214');
       tg.setBackgroundColor?.('#111214');
-      tg.setBottomBarColor?.('#111214');
+      tg.setBottomBarColor?.('#16181C');
     } catch {
       // Ignore unsupported Telegram WebApp methods in older clients
     }

@@ -29,6 +29,8 @@ import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
 const HERO_ARENA_IMAGE = '/src/assets/images/hero_match_arena_1797697694626.jpg';
 
 interface MatchesViewProps {
+  teamName: string;
+  canManageMatches: boolean;
   matches: MatchItem[];
   selectedMatchId: string;
   onSelectMatch: (matchId: string) => void;
@@ -82,6 +84,8 @@ function getStatusColorClass(status: RsvpStatus): string {
 }
 
 export function MatchesView({
+  teamName,
+  canManageMatches,
   matches,
   selectedMatchId,
   onSelectMatch,
@@ -209,7 +213,7 @@ export function MatchesView({
   });
 
   const reminderLines: string[] = [
-    `x-fight | ${featuredMatch.type === 'official' ? 'Официальный матч' : 'Прак'} vs ${featuredMatch.opponent}`,
+    `${teamName} | ${featuredMatch.type === 'official' ? 'Официальный матч' : 'Прак'} vs ${featuredMatch.opponent}`,
     `${formatRussianDate(featuredMatch.dateISO)}, ${featuredMatch.time} (${featuredMatch.format}) · ${featuredMatch.mapLabel}`,
     `Сбор основы: ${readyCount}/${mainRoster.length} готовы`,
     '',
@@ -231,7 +235,7 @@ export function MatchesView({
     );
   }
 
-  reminderLines.push('', 'Отметьтесь в мини-приложении x-fight.');
+  reminderLines.push('', `Отметьтесь в мини-приложении ${teamName}.`);
   const reminderText = reminderLines.join('\n');
 
   const handleCopyReminder = async () => {
@@ -306,7 +310,7 @@ export function MatchesView({
                   {managerName}
                 </p>
                 <p className="text-xs text-[#9AA0AA] mt-0.5">
-                  Панель управления сбором · x-fight
+                  Панель управления сбором · {teamName}
                 </p>
               </div>
             </div>
@@ -388,7 +392,7 @@ export function MatchesView({
                 </div>
 
                 <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F5F6F7] leading-[1.08] [text-wrap:balance]">
-                  x-fight vs {featuredMatch.opponent}
+                  {teamName} vs {featuredMatch.opponent}
                 </h1>
 
                 <p className="text-sm text-[#9AA0AA]">{featuredMatch.mapLabel}</p>
@@ -654,14 +658,16 @@ export function MatchesView({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenAddModal}
-            className="lg:hidden inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-[4px] bg-[#1F2228] hover:bg-[#292D34] border border-[#343942] text-xs font-semibold text-[#F5F6F7] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#B4FF39]" />
-            Добавить матч
-          </button>
+          {canManageMatches && (
+            <button
+              type="button"
+              onClick={onOpenAddModal}
+              className="lg:hidden inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-[4px] bg-[#1F2228] hover:bg-[#292D34] border border-[#343942] text-xs font-semibold text-[#F5F6F7] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#B4FF39]" />
+              Добавить матч
+            </button>
+          )}
         </div>
 
         <ul className="divide-y divide-[#292D34]">

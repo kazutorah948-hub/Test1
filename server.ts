@@ -1,0 +1,1461 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express, { type Request, type Response } from 'express';
+import {
+  isBotApiConfigured,
+  isTelegramAuthConfigured,
+  requireAuth,
+  requireBotApiKey,
+  sanitizeExternalUrl,
+  sanitizeLogoUrl,
+  signSessionToken,
+  verifyTelegramInitData,
+  type AuthenticatedRequest,
+} from './server/auth.ts';
+import {
+  DEFAULT_MAPS,
+  VALID_MAP_IDS,
+  XFIGHT_TEAM_ID,
+  buildTeamClientView,
+  canManageMatchesAndRoster,
+  canManageTeam,
+  countManagers,
+  findMemberForUser,
+  formatTeamReminder,
+  generateEntityId,
+  generateInviteCode,
+  generateTeamId,
+  getDb,
+  getTeamsForUser,
+  saveDb,
+} from './server/store.ts';
+import type {
+  CS2MapId,
+  DemoNote,
+  MapStatus,
+  MatchFormat,
+  MatchItem,
+  MatchType,
+  RsvpStatus,
+  TeamMember,
+  TeamRecord,
+  TeamRole,
+  UserRecord,
+} from './server/types.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const VALID_TEAM_ROLES: TeamRole[] = ['manager', 'coach', 'captain', 'player'];
+const VALID_RSVP: RsvpStatus[] = ['ready', 'late', 'out', 'pending'];
+const VALID_MAP_STATUS: MapStatus[] = ['none', 'play', 'ban'];
+const VALID_MATCH_FORMATS: MatchFormat[] = ['BO1', 'BO3', '2 карты', '3 карты'];
+const VALID_MATCH_TYPES: MatchType[] = ['prac', 'official'];
+
+function todayISO(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function getAuthUser(req: AuthenticatedRequest): UserRecord | null {
+  if (!req.auth) return null;
+  const db = getDb();
+  return db.users[req.auth.userId] ?? null;
+}
+
+function resolveTeamAccess(
+  req: AuthenticatedRequest,
+  res: Response
+): { user: UserRecord; team: TeamRecord; member: TeamMember } | null {
+  const user = getAuthUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Пользователь сессии не найден' });
+    return null;
+  }
+  const teamId = String(req.params.teamId ?? '');
+  const db = getDb();
+  const team = db.teams[teamId];
+  if (!team) {
+    res.status(404).json({ error: 'Команда не найдена' });
+    return null;
+  }
+  const member = findMemberForUser(team, user);
+  if (!member) {
+    res.status(403).json({ error: 'Нет доступа к этой команде' });
+    return null;
+  }
+  return { user, team, member };
+}
+
+function normalizeTag(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-ZА-ЯЁ0-9_-]/g, '')
+    .slice(0, 8);
+}
+
+function normalizeNick(raw: unknown, fallback = 'Player'): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.trim().slice(0, 24);
+  return cleaned || fallback;
+}
+
+function cleanString(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().slice(0, maxLen);
+}
+
+function findTeamByInviteCode(code: string): TeamRecord | null {
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) return null;
+  const db = getDb();
+  return (
+    Object.values(db.teams).find(
+      (t) => t.inviteEnabled && t.inviteCode.toUpperCase() === normalized
+    ) ?? null
+  );
+}
+
+async function createApp() {
+  // Ensure initial DB exists & x-fight is preserved
+  getDb();
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '512kb' }));
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Public runtime config
+  // ---------------------------------------------------------------------------
+  app.get('/api/config', (_req: Request, res: Response) => {
+    const botUsername = process.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '') || null;
+    res.json({
+      telegramAuthConfigured: isTelegramAuthConfigured(),
+      previewModeAllowed: !isTelegramAuthConfigured(),
+      botApiConfigured: isBotApiConfigured(),
+      botUsername,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Auth: Telegram WebApp initData HMAC-SHA256 verification
+  // ---------------------------------------------------------------------------
+  app.post('/api/auth/telegram', async (req: Request, res: Response) => {
+    const initData = typeof req.body?.initData === 'string' ? req.body.initData : '';
+    const verified = verifyTelegramInitData(initData);
+    if (!verified.ok) {
+      res.status(401).json({ error: verified.error });
+      return;
+    }
+
+    const db = getDb();
+    const userId = `tg-${verified.user.id}`;
+    const now = new Date().toISOString();
+    const existing = db.users[userId];
+
+    const user: UserRecord = {
+      id: userId,
+      telegramId: verified.user.id,
+      username: verified.user.username ?? existing?.username ?? null,
+      firstName: verified.user.first_name,
+      lastName: verified.user.last_name ?? null,
+      photoUrl: sanitizeExternalUrl(verified.user.photo_url) || null,
+      isPreviewUser: false,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+
+    db.users[userId] = user;
+
+    // Link userId to any existing roster entries pre-registered by telegramId or username
+    for (const team of Object.values(db.teams)) {
+      for (const m of team.members) {
+        if (m.telegramId === verified.user.id && !m.userId) {
+          m.userId = userId;
+          if (!m.telegramUsername && user.username) {
+            m.telegramUsername = user.username;
+          }
+        }
+      }
+    }
+
+    await saveDb();
+
+    const token = signSessionToken({ userId: user.id, telegramId: user.telegramId });
+    res.json({
+      token,
+      user,
+      startParam: verified.startParam,
+      teams: getTeamsForUser(user),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Auth: Browser preview session (disabled automatically if TELEGRAM_BOT_TOKEN is set)
+  // ---------------------------------------------------------------------------
+  app.post('/api/auth/preview', async (req: Request, res: Response) => {
+    if (isTelegramAuthConfigured()) {
+      res.status(403).json({
+        error: 'Предпросмотр отключён, так как активна проверка Telegram-авторизации.',
+      });
+      return;
+    }
+
+    const db = getDb();
+    const userId = 'preview-local-user';
+    const now = new Date().toISOString();
+    const requestedName = cleanString(req.body?.displayName, 24);
+    const existing = db.users[userId];
+
+    const user: UserRecord = {
+      id: userId,
+      telegramId: null,
+      username: existing?.username ?? null,
+      firstName: requestedName || existing?.firstName || 'miraX',
+      lastName: null,
+      photoUrl: null,
+      isPreviewUser: true,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+
+    db.users[userId] = user;
+
+    // On first preview launch, attach the preview user to migrated x-fight team as manager
+    const xfight = db.teams[XFIGHT_TEAM_ID];
+    if (xfight && !findMemberForUser(xfight, user)) {
+      const unclaimedManager = xfight.members.find(
+        (m) => m.id === 'p1' && m.userId === null && m.telegramId === null
+      );
+      if (unclaimedManager) {
+        unclaimedManager.userId = userId;
+      }
+    }
+
+    await saveDb();
+
+    const token = signSessionToken({ userId: user.id, telegramId: null });
+    res.json({
+      token,
+      user,
+      teams: getTeamsForUser(user),
+    });
+  });
+
+  app.get('/api/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = getAuthUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Сессия недействительна' });
+      return;
+    }
+    res.json({
+      user,
+      teams: getTeamsForUser(user),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Teams: list, create, join by invite code
+  // ---------------------------------------------------------------------------
+  app.get('/api/teams', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const user = getAuthUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Сессия недействительна' });
+      return;
+    }
+    res.json({ teams: getTeamsForUser(user) });
+  });
+
+  app.get('/api/invites/:code', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const team = findTeamByInviteCode(String(req.params.code ?? ''));
+    if (!team) {
+      res.status(404).json({ error: 'Ссылка-приглашение недействительна или отключена' });
+      return;
+    }
+    res.json({
+      teamId: team.id,
+      name: team.name,
+      tag: team.tag,
+      logoUrl: team.logoUrl,
+      memberCount: team.members.length,
+    });
+  });
+
+  app.post('/api/teams', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = getAuthUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Сессия недействительна' });
+      return;
+    }
+
+    const name = cleanString(req.body?.name, 40);
+    const tag = normalizeTag(req.body?.tag);
+    const logoUrl = sanitizeLogoUrl(req.body?.logoUrl);
+
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Укажите название команды (от 2 символов)' });
+      return;
+    }
+    if (!tag || tag.length < 2) {
+      res.status(400).json({ error: 'Укажите тег команды (2–8 символов)' });
+      return;
+    }
+    if (req.body?.logoUrl && logoUrl === null) {
+      res.status(400).json({
+        error: 'Некорректный логотип (допустимы PNG/JPEG/WebP до 250 КБ или https:// ссылка)',
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const teamId = generateTeamId();
+    const creatorMember: TeamMember = {
+      id: generateEntityId('mem'),
+      userId: user.id,
+      telegramId: user.telegramId,
+      telegramUsername: user.username,
+      nick: normalizeNick(req.body?.creatorNick || user.username || user.firstName),
+      gameRole: cleanString(req.body?.creatorGameRole, 20) || 'Капитан',
+      teamRole: 'manager',
+      squad: 'main',
+      source: 'manual',
+      joinedAt: now,
+    };
+
+    const newTeam: TeamRecord = {
+      id: teamId,
+      name,
+      tag,
+      logoUrl,
+      inviteCode: generateInviteCode(),
+      inviteEnabled: true,
+      telegramGroupId: null,
+      telegramGroupTitle: null,
+      telegramGroupLinkedAt: null,
+      createdByUserId: user.id,
+      createdAt: now,
+      updatedAt: now,
+      migratedLocalAt: null,
+      mainRosterLimit: 5,
+      members: [creatorMember],
+      matches: [],
+      maps: DEFAULT_MAPS.map((m) => ({ ...m })),
+      demos: [],
+      stats: {
+        wins: 0,
+        losses: 0,
+        streak: 0,
+        tournamentNote: '',
+      },
+    };
+
+    const db = getDb();
+    db.teams[teamId] = newTeam;
+    await saveDb();
+
+    res.status(201).json({
+      team: buildTeamClientView(newTeam, creatorMember),
+      teams: getTeamsForUser(user),
+    });
+  });
+
+  app.post('/api/teams/join', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = getAuthUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Сессия недействительна' });
+      return;
+    }
+
+    const rawCode = cleanString(req.body?.inviteCode, 64);
+    const extractedCode = rawCode.includes('invite=')
+      ? new URLSearchParams(rawCode.split('?')[1] ?? '').get('invite') ?? rawCode
+      : rawCode.replace(/^join_/i, '');
+
+    const team = findTeamByInviteCode(extractedCode);
+    if (!team) {
+      res.status(404).json({ error: 'Команда по этому коду приглашения не найдена' });
+      return;
+    }
+
+    let member = findMemberForUser(team, user);
+    if (!member) {
+      const mainCount = team.members.filter((m) => m.squad === 'main').length;
+      const now = new Date().toISOString();
+      member = {
+        id: generateEntityId('mem'),
+        userId: user.id,
+        telegramId: user.telegramId,
+        telegramUsername: user.username,
+        nick: normalizeNick(req.body?.nick || user.username || user.firstName),
+        gameRole: cleanString(req.body?.gameRole, 20) || 'Флекс',
+        teamRole: 'player',
+        squad: mainCount < team.mainRosterLimit ? 'main' : 'bench',
+        source: 'invite',
+        joinedAt: now,
+      };
+      team.members.push(member);
+      team.updatedAt = now;
+      await saveDb();
+    }
+
+    res.json({
+      team: buildTeamClientView(team, member),
+      teams: getTeamsForUser(user),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Single Team CRUD (strict membership + RBAC)
+  // ---------------------------------------------------------------------------
+  app.get('/api/teams/:teamId', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const ctx = resolveTeamAccess(req, res);
+    if (!ctx) return;
+    res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+  });
+
+  app.patch('/api/teams/:teamId', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const ctx = resolveTeamAccess(req, res);
+    if (!ctx) return;
+    if (!canManageTeam(ctx.member.teamRole)) {
+      res.status(403).json({ error: 'Изменять настройки команды может только менеджер' });
+      return;
+    }
+
+    const { team } = ctx;
+    if (req.body?.name !== undefined) {
+      const name = cleanString(req.body.name, 40);
+      if (name.length < 2) {
+        res.status(400).json({ error: 'Название должно содержать минимум 2 символа' });
+        return;
+      }
+      team.name = name;
+    }
+
+    if (req.body?.tag !== undefined) {
+      const tag = normalizeTag(req.body.tag);
+      if (tag.length < 2) {
+        res.status(400).json({ error: 'Тег должен содержать 2–8 символов' });
+        return;
+      }
+      team.tag = tag;
+    }
+
+    if (req.body?.logoUrl !== undefined) {
+      const logoUrl = sanitizeLogoUrl(req.body.logoUrl);
+      if (req.body.logoUrl && logoUrl === null) {
+        res.status(400).json({ error: 'Некорректный формат или размер логотипа' });
+        return;
+      }
+      team.logoUrl = logoUrl;
+    }
+
+    if (typeof req.body?.inviteEnabled === 'boolean') {
+      team.inviteEnabled = req.body.inviteEnabled;
+    }
+
+    if (req.body?.telegramGroupId !== undefined) {
+      const groupId = cleanString(req.body.telegramGroupId, 40);
+      if (!groupId) {
+        team.telegramGroupId = null;
+        team.telegramGroupTitle = null;
+        team.telegramGroupLinkedAt = null;
+      } else {
+        if (!/^-?\d{5,20}$/.test(groupId)) {
+          res.status(400).json({
+            error: 'ID Telegram-группы должен быть числом (например, -1001234567890)',
+          });
+          return;
+        }
+        team.telegramGroupId = groupId;
+        team.telegramGroupTitle =
+          cleanString(req.body?.telegramGroupTitle, 80) || team.telegramGroupTitle || null;
+        team.telegramGroupLinkedAt = new Date().toISOString();
+      }
+    } else if (req.body?.telegramGroupTitle !== undefined && team.telegramGroupId) {
+      team.telegramGroupTitle = cleanString(req.body.telegramGroupTitle, 80) || null;
+    }
+
+    team.updatedAt = new Date().toISOString();
+    await saveDb();
+
+    res.json({
+      team: buildTeamClientView(team, ctx.member),
+      teams: getTeamsForUser(ctx.user),
+    });
+  });
+
+  app.post(
+    '/api/teams/:teamId/invite/rotate',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageTeam(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Только менеджер может обновлять ссылку-приглашение' });
+        return;
+      }
+      ctx.team.inviteCode = generateInviteCode();
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.patch(
+    '/api/teams/:teamId/stats',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Недостаточно прав для изменения статистики' });
+        return;
+      }
+
+      const wins = Number(req.body?.wins);
+      const losses = Number(req.body?.losses);
+      const streak = Number(req.body?.streak);
+      if (Number.isFinite(wins) && wins >= 0 && wins <= 10000) {
+        ctx.team.stats.wins = Math.floor(wins);
+      }
+      if (Number.isFinite(losses) && losses >= 0 && losses <= 10000) {
+        ctx.team.stats.losses = Math.floor(losses);
+      }
+      if (Number.isFinite(streak) && streak >= -100 && streak <= 100) {
+        ctx.team.stats.streak = Math.floor(streak);
+      }
+      if (req.body?.tournamentNote !== undefined) {
+        ctx.team.stats.tournamentNote = cleanString(req.body.tournamentNote, 80);
+      }
+
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  // One-time migration from legacy browser localStorage into server DB for x-fight
+  app.post(
+    '/api/teams/:teamId/migrate-local',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageTeam(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Только менеджер может выполнить миграцию' });
+        return;
+      }
+      if (ctx.team.migratedLocalAt) {
+        res.json({ skipped: true, team: buildTeamClientView(ctx.team, ctx.member) });
+        return;
+      }
+
+      const legacy = req.body?.legacyState;
+      if (!legacy || typeof legacy !== 'object') {
+        res.status(400).json({ error: 'Нет данных для миграции' });
+        return;
+      }
+
+      if (Array.isArray(legacy.matches) && legacy.matches.length > 0) {
+        ctx.team.matches = legacy.matches.slice(0, 50);
+      }
+      if (Array.isArray(legacy.demos)) {
+        ctx.team.demos = legacy.demos.slice(0, 100);
+      }
+      if (Array.isArray(legacy.maps) && legacy.maps.length === 7) {
+        for (const lm of legacy.maps) {
+          const target = ctx.team.maps.find((m) => m.id === lm?.id);
+          if (target && VALID_MAP_STATUS.includes(lm?.status)) {
+            target.status = lm.status;
+          }
+        }
+      }
+
+      ctx.team.migratedLocalAt = new Date().toISOString();
+      ctx.team.updatedAt = ctx.team.migratedLocalAt;
+      await saveDb();
+
+      res.json({ migrated: true, team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Members & Roles
+  // ---------------------------------------------------------------------------
+  app.post(
+    '/api/teams/:teamId/profile',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      const nick = normalizeNick(req.body?.nick, '');
+      if (!nick) {
+        res.status(400).json({ error: 'Укажите никнейм' });
+        return;
+      }
+      ctx.member.nick = nick;
+      if (req.body?.gameRole !== undefined) {
+        ctx.member.gameRole = cleanString(req.body.gameRole, 20) || ctx.member.gameRole;
+      }
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.post(
+    '/api/teams/:teamId/members',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Недостаточно прав для добавления игроков' });
+        return;
+      }
+
+      const nick = normalizeNick(req.body?.nick, '');
+      if (!nick) {
+        res.status(400).json({ error: 'Введите ник игрока' });
+        return;
+      }
+      const squad = req.body?.squad === 'main' ? 'main' : 'bench';
+      if (
+        squad === 'main' &&
+        ctx.team.members.filter((m) => m.squad === 'main').length >= ctx.team.mainRosterLimit
+      ) {
+        res.status(400).json({
+          error: 'В основном составе уже 5 игроков. Добавьте игрока в запас или сделайте замену.',
+        });
+        return;
+      }
+
+      let teamRole: TeamRole = 'player';
+      if (VALID_TEAM_ROLES.includes(req.body?.teamRole) && canManageTeam(ctx.member.teamRole)) {
+        teamRole = req.body.teamRole;
+      }
+
+      const rawTgId = Number(req.body?.telegramId);
+      const member: TeamMember = {
+        id: generateEntityId('mem'),
+        userId: null,
+        telegramId: Number.isFinite(rawTgId) && rawTgId > 0 ? Math.floor(rawTgId) : null,
+        telegramUsername: cleanString(req.body?.telegramUsername, 40).replace(/^@/, '') || null,
+        nick,
+        gameRole: cleanString(req.body?.gameRole, 20) || 'Флекс',
+        teamRole,
+        squad,
+        source: 'manual',
+        joinedAt: new Date().toISOString(),
+      };
+
+      ctx.team.members.push(member);
+      for (const match of ctx.team.matches) {
+        match.responses[member.id] = 'pending';
+      }
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.status(201).json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.post(
+    '/api/teams/:teamId/members/swap',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Недостаточно прав для проведения замены' });
+        return;
+      }
+
+      const mainPlayerId = String(req.body?.mainPlayerId ?? '');
+      const benchPlayerId = String(req.body?.benchPlayerId ?? '');
+      const mainMember = ctx.team.members.find((m) => m.id === mainPlayerId && m.squad === 'main');
+      const benchMember = ctx.team.members.find((m) => m.id === benchPlayerId && m.squad === 'bench');
+
+      if (!mainMember || !benchMember) {
+        res.status(400).json({ error: 'Выберите игрока из основы и игрока из запаса' });
+        return;
+      }
+
+      mainMember.squad = 'bench';
+      benchMember.squad = 'main';
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.patch(
+    '/api/teams/:teamId/members/:memberId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+
+      const target = ctx.team.members.find((m) => m.id === req.params.memberId);
+      if (!target) {
+        res.status(404).json({ error: 'Участник не найден' });
+        return;
+      }
+
+      const isSelf = target.id === ctx.member.id;
+      if (!isSelf && !canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Недостаточно прав' });
+        return;
+      }
+
+      if (req.body?.nick !== undefined) {
+        const nick = normalizeNick(req.body.nick, '');
+        if (!nick) {
+          res.status(400).json({ error: 'Некорректный ник' });
+          return;
+        }
+        target.nick = nick;
+      }
+
+      if (req.body?.gameRole !== undefined) {
+        target.gameRole = cleanString(req.body.gameRole, 20) || target.gameRole;
+      }
+
+      if (req.body?.squad === 'main' || req.body?.squad === 'bench') {
+        if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+          res.status(403).json({ error: 'Переводить между основой и запасом могут менеджер, тренер или капитан' });
+          return;
+        }
+        if (
+          req.body.squad === 'main' &&
+          target.squad !== 'main' &&
+          ctx.team.members.filter((m) => m.squad === 'main').length >= ctx.team.mainRosterLimit
+        ) {
+          res.status(400).json({ error: 'Основной состав уже заполнен (5/5). Используйте замену.' });
+          return;
+        }
+        target.squad = req.body.squad;
+      }
+
+      if (req.body?.teamRole !== undefined) {
+        if (!canManageTeam(ctx.member.teamRole)) {
+          res.status(403).json({ error: 'Назначать роли может только менеджер' });
+          return;
+        }
+        if (!VALID_TEAM_ROLES.includes(req.body.teamRole)) {
+          res.status(400).json({ error: 'Недопустимая роль' });
+          return;
+        }
+        if (
+          target.teamRole === 'manager' &&
+          req.body.teamRole !== 'manager' &&
+          countManagers(ctx.team) <= 1
+        ) {
+          res.status(400).json({ error: 'В команде должен остаться хотя бы один менеджер' });
+          return;
+        }
+        target.teamRole = req.body.teamRole;
+      }
+
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.json({
+        team: buildTeamClientView(ctx.team, ctx.member),
+        teams: getTeamsForUser(ctx.user),
+      });
+    }
+  );
+
+  app.delete(
+    '/api/teams/:teamId/members/:memberId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageTeam(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Удалять участников может только менеджер' });
+        return;
+      }
+
+      const target = ctx.team.members.find((m) => m.id === req.params.memberId);
+      if (!target) {
+        res.status(404).json({ error: 'Участник не найден' });
+        return;
+      }
+      if (target.teamRole === 'manager' && countManagers(ctx.team) <= 1) {
+        res.status(400).json({ error: 'Нельзя удалить единственного менеджера команды' });
+        return;
+      }
+
+      ctx.team.members = ctx.team.members.filter((m) => m.id !== target.id);
+      for (const match of ctx.team.matches) {
+        delete match.responses[target.id];
+      }
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.json({
+        team: buildTeamClientView(ctx.team, ctx.member),
+        teams: getTeamsForUser(ctx.user),
+      });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Matches & RSVP
+  // ---------------------------------------------------------------------------
+  app.post(
+    '/api/teams/:teamId/matches',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Добавлять матчи могут менеджер, тренер или капитан' });
+        return;
+      }
+
+      const opponent = cleanString(req.body?.opponent, 60);
+      if (!opponent) {
+        res.status(400).json({ error: 'Укажите название соперника' });
+        return;
+      }
+      const dateISO = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.dateISO ?? ''))
+        ? String(req.body.dateISO)
+        : todayISO();
+      const time = /^\d{2}:\d{2}$/.test(String(req.body?.time ?? ''))
+        ? String(req.body.time)
+        : '20:00';
+      const format: MatchFormat = VALID_MATCH_FORMATS.includes(req.body?.format)
+        ? req.body.format
+        : 'BO3';
+      const type: MatchType = VALID_MATCH_TYPES.includes(req.body?.type)
+        ? req.body.type
+        : 'prac';
+      const mapLabel = cleanString(req.body?.mapLabel, 80) || 'Уточняется';
+
+      const responses: Record<string, RsvpStatus> = {};
+      for (const m of ctx.team.members) {
+        responses[m.id] = m.id === ctx.member.id ? 'ready' : 'pending';
+      }
+
+      const match: MatchItem = {
+        id: generateEntityId('m'),
+        opponent,
+        dateISO,
+        time,
+        format,
+        type,
+        mapLabel,
+        responses,
+      };
+
+      ctx.team.matches.unshift(match);
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.status(201).json({
+        team: buildTeamClientView(ctx.team, ctx.member),
+        teams: getTeamsForUser(ctx.user),
+      });
+    }
+  );
+
+  app.delete(
+    '/api/teams/:teamId/matches/:matchId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Удалять матчи могут менеджер, тренер или капитан' });
+        return;
+      }
+
+      ctx.team.matches = ctx.team.matches.filter((m) => m.id !== req.params.matchId);
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.json({
+        team: buildTeamClientView(ctx.team, ctx.member),
+        teams: getTeamsForUser(ctx.user),
+      });
+    }
+  );
+
+  app.post(
+    '/api/teams/:teamId/matches/:matchId/rsvp',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+
+      const match = ctx.team.matches.find((m) => m.id === req.params.matchId);
+      if (!match) {
+        res.status(404).json({ error: 'Матч не найден' });
+        return;
+      }
+
+      const targetMemberId = String(req.body?.memberId ?? ctx.member.id);
+      if (
+        targetMemberId !== ctx.member.id &&
+        !canManageMatchesAndRoster(ctx.member.teamRole)
+      ) {
+        res.status(403).json({ error: 'Вы можете менять только свой статус готовности' });
+        return;
+      }
+
+      if (!ctx.team.members.some((m) => m.id === targetMemberId)) {
+        res.status(404).json({ error: 'Участник не найден в команде' });
+        return;
+      }
+
+      const status = req.body?.status;
+      if (!VALID_RSVP.includes(status)) {
+        res.status(400).json({ error: 'Недопустимый статус ответа' });
+        return;
+      }
+
+      match.responses[targetMemberId] = status;
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.json({
+        team: buildTeamClientView(ctx.team, ctx.member),
+        teams: getTeamsForUser(ctx.user),
+      });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Maps veto
+  // ---------------------------------------------------------------------------
+  app.patch(
+    '/api/teams/:teamId/maps/:mapId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Редактировать маппул могут менеджер, тренер или капитан' });
+        return;
+      }
+
+      const mapId = req.params.mapId as CS2MapId;
+      const entry = ctx.team.maps.find((m) => m.id === mapId);
+      if (!entry) {
+        res.status(404).json({ error: 'Карта не найдена' });
+        return;
+      }
+
+      if (req.body?.status !== undefined) {
+        if (!VALID_MAP_STATUS.includes(req.body.status)) {
+          res.status(400).json({ error: 'Недопустимый статус карты' });
+          return;
+        }
+        entry.status = req.body.status;
+      }
+      if (req.body?.note !== undefined) {
+        entry.note = cleanString(req.body.note, 200);
+      }
+
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.post(
+    '/api/teams/:teamId/maps/reset',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Сбрасывать маппул могут менеджер, тренер или капитан' });
+        return;
+      }
+
+      ctx.team.maps = ctx.team.maps.map((m) => ({ ...m, status: 'none' }));
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Demos & Tactical Notes
+  // ---------------------------------------------------------------------------
+  app.post(
+    '/api/teams/:teamId/demos',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+
+      const title = cleanString(req.body?.title, 120);
+      if (!title) {
+        res.status(400).json({ error: 'Введите название заметки' });
+        return;
+      }
+
+      const url = sanitizeExternalUrl(req.body?.url);
+      if (url === null) {
+        res.status(400).json({ error: 'Некорректная ссылка' });
+        return;
+      }
+
+      const mapVal = VALID_MAP_IDS.includes(req.body?.map) ? (req.body.map as CS2MapId) : '';
+      const demo: DemoNote = {
+        id: generateEntityId('d'),
+        title,
+        url,
+        map: mapVal,
+        body: cleanString(req.body?.body, 2000),
+        authorUserId: ctx.user.id,
+        authorNick: ctx.member.nick,
+        createdAt: todayISO(),
+      };
+
+      ctx.team.demos.unshift(demo);
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.status(201).json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.patch(
+    '/api/teams/:teamId/demos/:demoId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+
+      const demo = ctx.team.demos.find((d) => d.id === req.params.demoId);
+      if (!demo) {
+        res.status(404).json({ error: 'Заметка не найдена' });
+        return;
+      }
+
+      const isAuthor = demo.authorUserId && demo.authorUserId === ctx.user.id;
+      if (!isAuthor && !canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Недостаточно прав для редактирования заметки' });
+        return;
+      }
+
+      if (req.body?.title !== undefined) {
+        const title = cleanString(req.body.title, 120);
+        if (!title) {
+          res.status(400).json({ error: 'Введите название заметки' });
+          return;
+        }
+        demo.title = title;
+      }
+      if (req.body?.url !== undefined) {
+        const url = sanitizeExternalUrl(req.body.url);
+        if (url === null) {
+          res.status(400).json({ error: 'Некорректная ссылка' });
+          return;
+        }
+        demo.url = url;
+      }
+      if (req.body?.map !== undefined) {
+        demo.map = VALID_MAP_IDS.includes(req.body.map) ? (req.body.map as CS2MapId) : '';
+      }
+      if (req.body?.body !== undefined) {
+        demo.body = cleanString(req.body.body, 2000);
+      }
+
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.delete(
+    '/api/teams/:teamId/demos/:demoId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+
+      const demo = ctx.team.demos.find((d) => d.id === req.params.demoId);
+      if (!demo) {
+        res.status(404).json({ error: 'Заметка не найдена' });
+        return;
+      }
+
+      const isAuthor = demo.authorUserId && demo.authorUserId === ctx.user.id;
+      if (!isAuthor && !canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({ error: 'Недостаточно прав для удаления заметки' });
+        return;
+      }
+
+      ctx.team.demos = ctx.team.demos.filter((d) => d.id !== demo.id);
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // External Python Bot Integration API (/api/bot/*)
+  // Requires X-Bot-Api-Key matching BOT_API_KEY env variable
+  // ---------------------------------------------------------------------------
+  app.get('/api/bot/health', requireBotApiKey, (_req: Request, res: Response) => {
+    res.json({ ok: true, timestamp: new Date().toISOString() });
+  });
+
+  app.get(
+    '/api/bot/teams/by-group/:telegramGroupId',
+    requireBotApiKey,
+    (req: Request, res: Response) => {
+      const groupId = String(req.params.telegramGroupId ?? '').trim();
+      const db = getDb();
+      const team = Object.values(db.teams).find((t) => t.telegramGroupId === groupId);
+      if (!team) {
+        res.status(404).json({ error: 'Команда для этой Telegram-группы не найдена' });
+        return;
+      }
+      res.json({
+        team: {
+          id: team.id,
+          name: team.name,
+          tag: team.tag,
+          inviteCode: team.inviteCode,
+          inviteEnabled: team.inviteEnabled,
+          telegramGroupId: team.telegramGroupId,
+          telegramGroupTitle: team.telegramGroupTitle,
+          membersCount: team.members.length,
+        },
+      });
+    }
+  );
+
+  app.get(
+    '/api/bot/teams/:teamId/summary',
+    requireBotApiKey,
+    (req: Request, res: Response) => {
+      const db = getDb();
+      const team = db.teams[String(req.params.teamId ?? '')];
+      if (!team) {
+        res.status(404).json({ error: 'Команда не найдена' });
+        return;
+      }
+      res.json({
+        id: team.id,
+        name: team.name,
+        tag: team.tag,
+        inviteCode: team.inviteCode,
+        telegramGroupId: team.telegramGroupId,
+        telegramGroupTitle: team.telegramGroupTitle,
+        stats: team.stats,
+        members: team.members,
+        matches: team.matches,
+      });
+    }
+  );
+
+  app.post(
+    '/api/bot/teams/:teamId/link-group',
+    requireBotApiKey,
+    async (req: Request, res: Response) => {
+      const db = getDb();
+      const team = db.teams[String(req.params.teamId ?? '')];
+      if (!team) {
+        res.status(404).json({ error: 'Команда не найдена' });
+        return;
+      }
+      const groupId = cleanString(req.body?.telegramGroupId, 40);
+      if (!groupId || !/^-?\d{5,20}$/.test(groupId)) {
+        res.status(400).json({ error: 'Некорректный telegramGroupId' });
+        return;
+      }
+      team.telegramGroupId = groupId;
+      team.telegramGroupTitle = cleanString(req.body?.telegramGroupTitle, 80) || null;
+      team.telegramGroupLinkedAt = new Date().toISOString();
+      team.updatedAt = team.telegramGroupLinkedAt;
+      await saveDb();
+
+      res.json({
+        ok: true,
+        teamId: team.id,
+        telegramGroupId: team.telegramGroupId,
+        telegramGroupTitle: team.telegramGroupTitle,
+      });
+    }
+  );
+
+  /**
+   * Registers/updates explicitly consenting players known by bot.py
+   * (e.g., users who ran /register or clicked the Join button).
+   * Does NOT fabricate hidden Telegram group members.
+   */
+  app.post(
+    '/api/bot/teams/:teamId/members/sync',
+    requireBotApiKey,
+    async (req: Request, res: Response) => {
+      const db = getDb();
+      const team = db.teams[String(req.params.teamId ?? '')];
+      if (!team) {
+        res.status(404).json({ error: 'Команда не найдена' });
+        return;
+      }
+
+      const incomingList = Array.isArray(req.body?.members)
+        ? req.body.members
+        : req.body?.telegramId
+          ? [req.body]
+          : [];
+
+      if (incomingList.length === 0 || incomingList.length > 50) {
+        res.status(400).json({ error: 'Передайте от 1 до 50 участников в поле members' });
+        return;
+      }
+
+      const synced: TeamMember[] = [];
+      const now = new Date().toISOString();
+
+      for (const raw of incomingList) {
+        const tgId = Number(raw?.telegramId);
+        if (!Number.isFinite(tgId) || tgId <= 0) continue;
+
+        const userId = `tg-${Math.floor(tgId)}`;
+        const username = cleanString(raw?.username, 40).replace(/^@/, '') || null;
+        const firstName = cleanString(raw?.firstName, 40) || username || `User ${tgId}`;
+        const nick = normalizeNick(raw?.nick || username || firstName);
+
+        if (!db.users[userId]) {
+          db.users[userId] = {
+            id: userId,
+            telegramId: Math.floor(tgId),
+            username,
+            firstName,
+            lastName: cleanString(raw?.lastName, 40) || null,
+            photoUrl: null,
+            isPreviewUser: false,
+            createdAt: now,
+            updatedAt: now,
+          };
+        } else {
+          db.users[userId].username = username ?? db.users[userId].username;
+          db.users[userId].firstName = firstName;
+          db.users[userId].updatedAt = now;
+        }
+
+        let member = team.members.find(
+          (m) => m.telegramId === Math.floor(tgId) || m.userId === userId
+        );
+
+        if (member) {
+          member.userId = userId;
+          member.telegramId = Math.floor(tgId);
+          member.telegramUsername = username ?? member.telegramUsername;
+          if (raw?.nick) member.nick = nick;
+          if (raw?.gameRole) member.gameRole = cleanString(raw.gameRole, 20);
+        } else {
+          const mainCount = team.members.filter((m) => m.squad === 'main').length;
+          const requestedSquad =
+            raw?.squad === 'main' && mainCount < team.mainRosterLimit ? 'main' : 'bench';
+          member = {
+            id: generateEntityId('mem'),
+            userId,
+            telegramId: Math.floor(tgId),
+            telegramUsername: username,
+            nick,
+            gameRole: cleanString(raw?.gameRole, 20) || 'Флекс',
+            teamRole: VALID_TEAM_ROLES.includes(raw?.teamRole) ? raw.teamRole : 'player',
+            squad: mainCount < team.mainRosterLimit && raw?.squad !== 'bench' ? 'main' : requestedSquad,
+            source: 'telegram_bot',
+            joinedAt: now,
+          };
+          team.members.push(member);
+          for (const match of team.matches) {
+            match.responses[member.id] = 'pending';
+          }
+        }
+        synced.push(member);
+      }
+
+      team.updatedAt = now;
+      await saveDb();
+
+      res.json({
+        ok: true,
+        syncedCount: synced.length,
+        synced,
+      });
+    }
+  );
+
+  app.post(
+    '/api/bot/teams/:teamId/matches/:matchId/rsvp',
+    requireBotApiKey,
+    async (req: Request, res: Response) => {
+      const db = getDb();
+      const team = db.teams[String(req.params.teamId ?? '')];
+      if (!team) {
+        res.status(404).json({ error: 'Команда не найдена' });
+        return;
+      }
+      const match = team.matches.find((m) => m.id === req.params.matchId);
+      if (!match) {
+        res.status(404).json({ error: 'Матч не найден' });
+        return;
+      }
+      const tgId = Number(req.body?.telegramId);
+      const status = req.body?.status;
+      if (!Number.isFinite(tgId) || tgId <= 0 || !VALID_RSVP.includes(status)) {
+        res.status(400).json({ error: 'Требуются корректные telegramId и status' });
+        return;
+      }
+
+      const member = team.members.find((m) => m.telegramId === Math.floor(tgId));
+      if (!member) {
+        res.status(404).json({ error: 'Игрок с таким telegramId не зарегистрирован в команде' });
+        return;
+      }
+
+      match.responses[member.id] = status;
+      team.updatedAt = new Date().toISOString();
+      await saveDb();
+
+      res.json({
+        ok: true,
+        matchId: match.id,
+        memberId: member.id,
+        nick: member.nick,
+        status,
+      });
+    }
+  );
+
+  app.get(
+    '/api/bot/teams/:teamId/reminders',
+    requireBotApiKey,
+    (req: Request, res: Response) => {
+      const db = getDb();
+      const team = db.teams[String(req.params.teamId ?? '')];
+      if (!team) {
+        res.status(404).json({ error: 'Команда не найдена' });
+        return;
+      }
+      const matchId = typeof req.query.matchId === 'string' ? req.query.matchId : undefined;
+      const reminder = formatTeamReminder(team, matchId);
+      if (!reminder) {
+        res.status(404).json({ error: 'Нет запланированных матчей' });
+        return;
+      }
+      res.json(reminder);
+    }
+  );
+
+  app.get(
+    '/api/bot/users/:telegramId/teams',
+    requireBotApiKey,
+    (req: Request, res: Response) => {
+      const tgId = Number(req.params.telegramId);
+      if (!Number.isFinite(tgId) || tgId <= 0) {
+        res.status(400).json({ error: 'Некорректный telegramId' });
+        return;
+      }
+      const db = getDb();
+      const user = db.users[`tg-${Math.floor(tgId)}`];
+      if (!user) {
+        res.json({ teams: [] });
+        return;
+      }
+      res.json({ teams: getTeamsForUser(user) });
+    }
+  );
+
+  // Unknown API route handler
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint не найден' });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Frontend dev middleware (Vite) or static dist serving (production)
+  // ---------------------------------------------------------------------------
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const disableViteWsTransport = {
+      name: 'disable-hmr-websocket-transport',
+      enforce: 'post' as const,
+      transform(code: string, id: string) {
+        if (!id.replace(/\\/g, '/').includes('vite/dist/client/client.mjs')) {
+          return null;
+        }
+        const marker = 'const createWebSocketModuleRunnerTransport = (options) => {';
+        const start = code.indexOf(marker);
+        if (start === -1) return null;
+        let depth = 0;
+        let end = -1;
+        for (let i = start + marker.length - 1; i < code.length; i++) {
+          if (code[i] === '{') depth++;
+          else if (code[i] === '}') {
+            depth--;
+            if (depth === 0) {
+              end = code[i + 1] === ';' ? i + 2 : i + 1;
+              break;
+            }
+          }
+        }
+        if (end === -1) return null;
+        const stub =
+          'const createWebSocketModuleRunnerTransport = () => ({ async connect() {}, disconnect() {}, send() {} });';
+        return {
+          code: code.slice(0, start) + stub + code.slice(end),
+          map: null,
+        };
+      },
+    };
+    const vite = await createViteServer({
+      plugins: [disableViteWsTransport],
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      const indexHtml = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexHtml)) {
+        res.sendFile(indexHtml);
+      } else {
+        res.status(500).send('Frontend build not found');
+      }
+    });
+  }
+
+  const port = Number(process.env.PORT || 3000);
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Server listening on http://0.0.0.0:${port}`);
+  });
+}
+
+createApp().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
