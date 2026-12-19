@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   CS2MapId,
@@ -326,15 +327,50 @@ function buildInitialXfightTeam(): TeamRecord {
   };
 }
 
-function resolveDataFilePath(): string {
-  const configured = process.env.DATA_FILE?.trim();
-  if (configured) {
-    return path.resolve(configured);
-  }
-  return path.resolve(process.cwd(), 'data', 'teams-db.json');
+function isServerlessRuntime(): boolean {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.VERCEL_ENV ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.LAMBDA_TASK_ROOT
+  );
 }
 
-const DATA_FILE = resolveDataFilePath();
+function resolveDataFilePath(): { dataFile: string; seedSourceFile: string | null } {
+  const configured = process.env.DATA_FILE?.trim();
+  const cwdPath = path.resolve(process.cwd(), 'data', 'teams-db.json');
+
+  if (isServerlessRuntime()) {
+    const tmpTarget =
+      configured && path.isAbsolute(configured) && configured.startsWith(os.tmpdir())
+        ? configured
+        : path.join(os.tmpdir(), 'xfight-teams-db.json');
+
+    let seedSourceFile: string | null = null;
+    if (configured) {
+      const resolvedConfigured = path.resolve(configured);
+      if (resolvedConfigured !== tmpTarget && fs.existsSync(resolvedConfigured)) {
+        seedSourceFile = resolvedConfigured;
+      }
+    }
+    if (!seedSourceFile && fs.existsSync(cwdPath)) {
+      seedSourceFile = cwdPath;
+    }
+    const rootTeamsJson = path.resolve(process.cwd(), 'teams.json');
+    if (!seedSourceFile && fs.existsSync(rootTeamsJson)) {
+      seedSourceFile = rootTeamsJson;
+    }
+
+    return { dataFile: tmpTarget, seedSourceFile };
+  }
+
+  if (configured) {
+    return { dataFile: path.resolve(configured), seedSourceFile: null };
+  }
+  return { dataFile: cwdPath, seedSourceFile: null };
+}
+
+const { dataFile: DATA_FILE, seedSourceFile: SEED_SOURCE_FILE } = resolveDataFilePath();
 
 let cache: DatabaseSchema | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
@@ -349,37 +385,60 @@ function createInitialDb(): DatabaseSchema {
   };
 }
 
+function isValidSchema(parsed: unknown): parsed is DatabaseSchema {
+  return Boolean(
+    parsed &&
+      typeof parsed === 'object' &&
+      'teams' in parsed &&
+      'users' in parsed &&
+      (parsed as DatabaseSchema).teams &&
+      (parsed as DatabaseSchema).users
+  );
+}
+
 export function getDb(): DatabaseSchema {
   if (cache) return cache;
 
-  const dir = path.dirname(DATA_FILE);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(DATA_FILE) && SEED_SOURCE_FILE && fs.existsSync(SEED_SOURCE_FILE)) {
+    try {
+      const rawSeed = fs.readFileSync(SEED_SOURCE_FILE, 'utf8');
+      const parsedSeed = JSON.parse(rawSeed) as unknown;
+      if (isValidSchema(parsedSeed)) {
+        if (!parsedSeed.teams[XFIGHT_TEAM_ID]) {
+          parsedSeed.teams[XFIGHT_TEAM_ID] = buildInitialXfightTeam();
+        }
+        cache = parsedSeed;
+        persistBestEffort(cache);
+        return cache;
+      }
+    } catch {
+      // Fall through to default initialization
+    }
   }
 
   if (!fs.existsSync(DATA_FILE)) {
     cache = createInitialDb();
-    persistSync(cache);
+    persistBestEffort(cache);
     return cache;
   }
 
   try {
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as DatabaseSchema;
-    if (!parsed || typeof parsed !== 'object' || !parsed.teams || !parsed.users) {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isValidSchema(parsed)) {
       cache = createInitialDb();
-      persistSync(cache);
+      persistBestEffort(cache);
       return cache;
     }
     if (!parsed.teams[XFIGHT_TEAM_ID]) {
       parsed.teams[XFIGHT_TEAM_ID] = buildInitialXfightTeam();
-      persistSync(parsed);
+      persistBestEffort(parsed);
     }
     cache = parsed;
     return cache;
   } catch {
     cache = createInitialDb();
-    persistSync(cache);
+    persistBestEffort(cache);
     return cache;
   }
 }
@@ -394,11 +453,24 @@ function persistSync(data: DatabaseSchema): void {
   fs.renameSync(tmpFile, DATA_FILE);
 }
 
+function persistBestEffort(data: DatabaseSchema): void {
+  try {
+    persistSync(data);
+  } catch (err) {
+    console.warn(
+      '[store] Не удалось сохранить файл БД на диск (данные остаются в памяти):',
+      err instanceof Error ? err.message : err
+    );
+  }
+}
+
 export async function saveDb(): Promise<void> {
   const snapshot = getDb();
-  writeQueue = writeQueue.then(() => {
-    persistSync(snapshot);
-  });
+  writeQueue = writeQueue
+    .catch(() => {})
+    .then(() => {
+      persistBestEffort(snapshot);
+    });
   return writeQueue;
 }
 
