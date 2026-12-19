@@ -1,0 +1,6 @@
+{
+  "name": "x-fight",
+  "description": "Мобильный трекер и менеджер для киберспортивной команды по CS2 x-fight: расписание праков, сбор состава, пик/бан карт и база демок.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
