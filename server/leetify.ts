@@ -3,7 +3,7 @@ import type {
   LeetifyMatchOutcome,
   LeetifyPlayerDetail,
   LeetifyPlayerSummary,
-} from '../src/types.ts';
+} from './types.ts';
 
 const LEETIFY_API_BASE = 'https://api-public.cs-prod.leetify.com';
 const UPSTREAM_TIMEOUT_MS = 8000;

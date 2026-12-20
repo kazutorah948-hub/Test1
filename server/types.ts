@@ -167,3 +167,81 @@ export interface SessionPayload {
   telegramId: number | null;
   exp: number;
 }
+
+export type LeetifyStatus =
+  | 'ok'
+  | 'unlinked'
+  | 'unconfigured'
+  | 'not_found'
+  | 'private'
+  | 'rate_limited'
+  | 'error';
+
+export type LeetifyMatchOutcome = 'win' | 'loss' | 'draw' | 'unknown';
+
+export interface LeetifyMatchItem {
+  id: string;
+  finishedAt: string | null;
+  mapName: string;
+  dataSource: string | null;
+  outcome: LeetifyMatchOutcome;
+  ourScore: number | null;
+  opponentScore: number | null;
+  leetifyRating: number | null;
+  ctLeetifyRating: number | null;
+  tLeetifyRating: number | null;
+  kills: number | null;
+  deaths: number | null;
+  assists: number | null;
+  kd: number | null;
+  damage: number | null;
+  rounds: number | null;
+  adr: number | null;
+  hsKills: number | null;
+  hsPct: number | null;
+  reactionTimeMs: number | null;
+  preaim: number | null;
+  accuracyEnemySpotted: number | null;
+  sprayAccuracy: number | null;
+}
+
+export interface LeetifyPlayerSummary {
+  memberId: string;
+  steamId64: string | null;
+  status: LeetifyStatus;
+  error: string | null;
+  privacyMode: string | null;
+  leetifyName: string | null;
+  leetifyId: string | null;
+  premier: number | null;
+  leetifyRating: number | null;
+  aim: number | null;
+  positioning: number | null;
+  utility: number | null;
+  ctLeetify: number | null;
+  tLeetify: number | null;
+  kd: number | null;
+  adr: number | null;
+  winrate: number | null;
+  hsPct: number | null;
+  reactionTimeMs: number | null;
+  preaim: number | null;
+  accuracyEnemySpotted: number | null;
+  sprayAccuracy: number | null;
+  totalMatches: number | null;
+  recentMatchesCount: number;
+  recentWins: number;
+  recentLosses: number;
+  recentDraws: number;
+  hasDetailedMatchStats: boolean;
+  fetchedAt: string | null;
+  cached: boolean;
+  stale: boolean;
+  cooldownRemainingSec: number;
+  retryAfterSec: number | null;
+}
+
+export interface LeetifyPlayerDetail extends LeetifyPlayerSummary {
+  matches: LeetifyMatchItem[];
+}
+
