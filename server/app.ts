@@ -27,6 +27,13 @@ import {
   getTeamsForUser,
   saveDb,
 } from './store.ts';
+import {
+  checkUserRateLimit,
+  getPlayerLeetifyDetail,
+  getTeamLeetifySummaries,
+  isLeetifyConfigured,
+  normalizeSteamId64,
+} from './leetify.ts';
 import type {
   CS2MapId,
   DemoNote,
@@ -180,6 +187,7 @@ export function createApiApp() {
       previewModeAllowed: !isTelegramAuthConfigured(),
       botApiConfigured: isBotApiConfigured(),
       botUsername,
+      leetifyConfigured: isLeetifyConfigured(),
     });
   });
 
@@ -603,6 +611,16 @@ export function createApiApp() {
       if (req.body?.gameRole !== undefined) {
         ctx.member.gameRole = cleanString(req.body.gameRole, 20) || ctx.member.gameRole;
       }
+      if (req.body?.steamId64 !== undefined) {
+        const parsedSteam = normalizeSteamId64(req.body.steamId64);
+        if (parsedSteam === undefined) {
+          res.status(400).json({
+            error: 'Некорректный SteamID64 (требуются 17 цифр, например 76561198000000000)',
+          });
+          return;
+        }
+        ctx.member.steamId64 = parsedSteam;
+      }
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
       res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
@@ -641,12 +659,21 @@ export function createApiApp() {
         teamRole = req.body.teamRole;
       }
 
+      const rawSteamId = normalizeSteamId64(req.body?.steamId64);
+      if (req.body?.steamId64 !== undefined && req.body?.steamId64 !== '' && rawSteamId === undefined) {
+        res.status(400).json({
+          error: 'Некорректный SteamID64 (требуются 17 цифр, например 76561198000000000)',
+        });
+        return;
+      }
+
       const rawTgId = Number(req.body?.telegramId);
       const member: TeamMember = {
         id: generateEntityId('mem'),
         userId: null,
         telegramId: Number.isFinite(rawTgId) && rawTgId > 0 ? Math.floor(rawTgId) : null,
         telegramUsername: cleanString(req.body?.telegramUsername, 40).replace(/^@/, '') || null,
+        steamId64: rawSteamId ?? null,
         nick,
         gameRole: cleanString(req.body?.gameRole, 20) || 'Флекс',
         teamRole,
@@ -740,6 +767,28 @@ export function createApiApp() {
         target.gameRole = cleanString(req.body.gameRole, 20) || target.gameRole;
       }
 
+      if (req.body?.steamId64 !== undefined) {
+        const parsedSteam = normalizeSteamId64(req.body.steamId64);
+        if (parsedSteam === undefined) {
+          res.status(400).json({
+            error: 'Некорректный SteamID64 (требуются 17 цифр, например 76561198000000000)',
+          });
+          return;
+        }
+        const prevSteam = target.steamId64 ?? null;
+        target.steamId64 = parsedSteam;
+        if (prevSteam !== parsedSteam) {
+          appendActivity(
+            ctx.team,
+            'roster',
+            parsedSteam
+              ? `Привязан SteamID64 для ${target.nick}`
+              : `Отвязан SteamID64 у ${target.nick}`,
+            ctx.member.nick
+          );
+        }
+      }
+
       if (req.body?.squad === 'main' || req.body?.squad === 'bench') {
         if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
           res.status(403).json({ error: 'Переводить между основой и запасом могут менеджер, тренер или капитан' });
@@ -783,6 +832,80 @@ export function createApiApp() {
         team: buildTeamClientView(ctx.team, ctx.member),
         teams: getTeamsForUser(ctx.user),
       });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Leetify Public CS API Proxy (server-side key, caching, rate limiting)
+  // ---------------------------------------------------------------------------
+  app.get(
+    '/api/teams/:teamId/leetify',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      if (forceRefresh) {
+        const limit = checkUserRateLimit(`leetify:${ctx.user.id}`);
+        if (!limit.allowed) {
+          res.setHeader('Retry-After', String(limit.retryAfterSec));
+          res.status(429).json({
+            error: `Слишком частые запросы обновления. Повторите через ${limit.retryAfterSec} сек.`,
+            retryAfterSec: limit.retryAfterSec,
+          });
+          return;
+        }
+      }
+
+      const players = await getTeamLeetifySummaries(
+        ctx.team.members.map((m) => ({ id: m.id, steamId64: m.steamId64 ?? null })),
+        { forceRefresh }
+      );
+
+      res.json({
+        configured: isLeetifyConfigured(),
+        players,
+        fetchedAt: new Date().toISOString(),
+      });
+    }
+  );
+
+  app.get(
+    '/api/teams/:teamId/members/:memberId/leetify',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      const target = ctx.team.members.find((m) => m.id === req.params.memberId);
+      if (!target) {
+        res.status(404).json({ error: 'Участник не найден' });
+        return;
+      }
+
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      if (forceRefresh) {
+        const limit = checkUserRateLimit(`leetify:${ctx.user.id}`);
+        if (!limit.allowed) {
+          res.setHeader('Retry-After', String(limit.retryAfterSec));
+          res.status(429).json({
+            error: `Слишком частые запросы обновления. Повторите через ${limit.retryAfterSec} сек.`,
+            retryAfterSec: limit.retryAfterSec,
+          });
+          return;
+        }
+      }
+
+      const player = await getPlayerLeetifyDetail(target.id, target.steamId64 ?? null, {
+        forceRefresh,
+      });
+
+      res.json({ player });
     }
   );
 

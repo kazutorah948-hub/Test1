@@ -2,10 +2,12 @@ import type {
   AppConfig,
   CS2MapId,
   DemoNote,
+  LeetifyPlayerDetail,
   MapStatus,
   MatchItem,
   RsvpStatus,
   TeamDetail,
+  TeamLeetifyResponse,
   TeamRole,
   TeamStats,
   TeamSummary,
@@ -153,7 +155,10 @@ export const api = {
       }
     ),
 
-  updateMyProfile: (teamId: string, data: { nick: string; gameRole: string }) =>
+  updateMyProfile: (
+    teamId: string,
+    data: { nick: string; gameRole: string; steamId64?: string | null }
+  ) =>
     request<{ team: TeamDetail }>(
       `/api/teams/${encodeURIComponent(teamId)}/profile`,
       {
@@ -170,6 +175,7 @@ export const api = {
       squad?: 'main' | 'bench';
       teamRole?: TeamRole;
       telegramUsername?: string;
+      steamId64?: string | null;
     }
   ) =>
     request<{ team: TeamDetail }>(
@@ -188,6 +194,7 @@ export const api = {
       gameRole: string;
       squad: 'main' | 'bench';
       teamRole: TeamRole;
+      steamId64: string | null;
     }>
   ) =>
     request<{ team: TeamDetail; teams: TeamSummary[] }>(
@@ -196,6 +203,18 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify(data),
       }
+    ),
+
+  getTeamLeetify: (teamId: string, refresh = false) =>
+    request<TeamLeetifyResponse>(
+      `/api/teams/${encodeURIComponent(teamId)}/leetify${refresh ? '?refresh=1' : ''}`
+    ),
+
+  getMemberLeetify: (teamId: string, memberId: string, refresh = false) =>
+    request<{ player: LeetifyPlayerDetail }>(
+      `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(memberId)}/leetify${
+        refresh ? '?refresh=1' : ''
+      }`
     ),
 
   removeMember: (teamId: string, memberId: string) =>

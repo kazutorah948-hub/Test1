@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Upload,
   Trash2,
@@ -11,12 +11,17 @@ import {
   ShieldCheck,
   ArrowUpDown,
   Palette,
+  AlertTriangle,
+  Lock,
+  BarChart3,
 } from 'lucide-react';
 import {
   PLAYER_ROLES,
   TEAM_ROLE_LABELS,
   type AppConfig,
+  type LeetifyPlayerSummary,
   type TeamDetail,
+  type TeamMember,
   type TeamRole,
   type TeamSummary,
 } from '../types';
@@ -27,9 +32,23 @@ import {
   extractPaletteFromLogo,
   PRESET_BRAND_COLORS,
 } from '../lib/colorTheme';
+import {
+  computeAverage,
+  extractSteamId64Input,
+  formatDateTime,
+  formatDecimal,
+  formatLeetifyRating,
+  formatPercent,
+  formatPremierRating,
+  getLeetifyRatingColorClass,
+  getPremierColorClass,
+  isValidSteamId64Client,
+} from '../lib/leetifyFormat';
 import { TeamBanner } from './TeamBanner';
 import { TeamLogo } from './TeamLogo';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
+import { PlayerLeetifyModal } from './PlayerLeetifyModal';
+import { SteamIdModal } from './SteamIdModal';
 import { AnimatedNumber, Button, PlayerAvatar, SurfaceCard } from './ui';
 
 interface TeamSettingsViewProps {
@@ -91,10 +110,102 @@ export function TeamSettingsView({
   const [newTeamRole, setNewTeamRole] = useState<TeamRole>('player');
   const [newSquad, setNewSquad] = useState<'main' | 'bench'>('bench');
   const [newTgUsername, setNewTgUsername] = useState('');
+  const [newSteamId64, setNewSteamId64] = useState('');
+
+  // Leetify statistics state
+  const [leetifyMap, setLeetifyMap] = useState<Record<string, LeetifyPlayerSummary>>({});
+  const [leetifyConfigured, setLeetifyConfigured] = useState<boolean>(
+    config?.leetifyConfigured ?? true
+  );
+  const [leetifyLoading, setLeetifyLoading] = useState(false);
+  const [leetifyRefreshing, setLeetifyRefreshing] = useState(false);
+  const [leetifyFetchedAt, setLeetifyFetchedAt] = useState<string | null>(null);
+  const [leetifyLoadedOnce, setLeetifyLoadedOnce] = useState(false);
+  const [leetifyError, setLeetifyError] = useState<string | null>(null);
+
+  const [selectedLeetifyMemberId, setSelectedLeetifyMemberId] = useState<string | null>(null);
+  const [steamEditMember, setSteamEditMember] = useState<TeamMember | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [showBotApiDocs, setShowBotApiDocs] = useState(false);
+
+  const loadLeetifyTeam = useCallback(
+    async (force = false) => {
+      if (force) setLeetifyRefreshing(true);
+      else setLeetifyLoading(true);
+      setLeetifyError(null);
+
+      try {
+        const res = await api.getTeamLeetify(team.id, force);
+        setLeetifyConfigured(res.configured);
+        setLeetifyFetchedAt(res.fetchedAt);
+        const nextMap: Record<string, LeetifyPlayerSummary> = {};
+        for (const p of res.players) {
+          nextMap[p.memberId] = p;
+        }
+        setLeetifyMap(nextMap);
+        setLeetifyLoadedOnce(true);
+
+        if (force) {
+          const hasAnyCooldown = res.players.some(
+            (p) => p.cached && p.cooldownRemainingSec > 0 && !p.stale && p.steamId64
+          );
+          if (!res.configured) {
+            onToast('Ключ LEETIFY_API_KEY не настроен на сервере');
+          } else if (hasAnyCooldown) {
+            const maxSec = Math.max(
+              ...res.players.map((p) => (p.cached ? p.cooldownRemainingSec : 0))
+            );
+            onToast(`Используется кеш. Обновление через ${maxSec} сек.`);
+          } else {
+            onToast('Статистика Leetify обновлена');
+          }
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Не удалось загрузить статистику Leetify';
+        setLeetifyError(msg);
+        if (force) onToast(msg);
+      } finally {
+        setLeetifyLoading(false);
+        setLeetifyRefreshing(false);
+      }
+    },
+    [team.id, onToast]
+  );
+
+  useEffect(() => {
+    if (subTab === 'stats' && !leetifyLoadedOnce && !leetifyLoading) {
+      loadLeetifyTeam(false);
+    }
+  }, [subTab, leetifyLoadedOnce, leetifyLoading, loadLeetifyTeam]);
+
+  const selectedLeetifyMember = useMemo(
+    () => team.members.find((m) => m.id === selectedLeetifyMemberId) ?? null,
+    [team.members, selectedLeetifyMemberId]
+  );
+
+  const canEditMemberSteam = (member: TeamMember) =>
+    canEditRoster || member.id === team.myMemberId;
+
+  const teamLeetifyAverages = useMemo(() => {
+    const okPlayers = team.members
+      .map((m) => leetifyMap[m.id])
+      .filter((p): p is LeetifyPlayerSummary => Boolean(p && p.status === 'ok'));
+    if (okPlayers.length === 0) return null;
+    return {
+      count: okPlayers.length,
+      premier: computeAverage(okPlayers.map((p) => (p.premier && p.premier > 0 ? p.premier : null))),
+      leetifyRating: computeAverage(okPlayers.map((p) => p.leetifyRating)),
+      aim: computeAverage(okPlayers.map((p) => p.aim)),
+      positioning: computeAverage(okPlayers.map((p) => p.positioning)),
+      utility: computeAverage(okPlayers.map((p) => p.utility)),
+      kd: computeAverage(okPlayers.map((p) => p.kd)),
+      adr: computeAverage(okPlayers.map((p) => p.adr)),
+      winrate: computeAverage(okPlayers.map((p) => p.winrate)),
+    };
+  }, [team.members, leetifyMap]);
 
   useEffect(() => {
     let active = true;
@@ -293,6 +404,12 @@ export function TeamSettingsView({
       setError('Введите никнейм игрока');
       return;
     }
+    const cleanedSteam = extractSteamId64Input(newSteamId64);
+    if (cleanedSteam && !isValidSteamId64Client(cleanedSteam)) {
+      setError('Некорректный SteamID64 (требуются 17 цифр, например 76561198000000000)');
+      return;
+    }
+
     setError('');
     try {
       const res = await api.addMember(team.id, {
@@ -301,14 +418,42 @@ export function TeamSettingsView({
         teamRole: isManager ? newTeamRole : 'player',
         squad: newSquad,
         telegramUsername: newTgUsername.trim().replace(/^@/, ''),
+        steamId64: cleanedSteam || null,
       });
       onTeamUpdated(res.team);
       setNewNick('');
       setNewTgUsername('');
+      setNewSteamId64('');
       setIsAddMemberOpen(false);
+      setLeetifyLoadedOnce(false);
       onToast('Игрок добавлен');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось добавить игрока');
+    }
+  };
+
+  const handleSaveSteamId = async (memberId: string, steamId64: string | null) => {
+    const res = await api.updateMember(team.id, memberId, { steamId64 });
+    onTeamUpdated(res.team, res.teams);
+    onToast(steamId64 ? 'SteamID64 привязан' : 'SteamID64 отвязан');
+    if (steamId64) {
+      try {
+        const single = await api.getMemberLeetify(team.id, memberId, false);
+        setLeetifyMap((prev) => ({
+          ...prev,
+          [memberId]: {
+            ...single.player,
+          },
+        }));
+      } catch {
+        setLeetifyLoadedOnce(false);
+      }
+    } else {
+      setLeetifyMap((prev) => {
+        const next = { ...prev };
+        delete next[memberId];
+        return next;
+      });
     }
   };
 
@@ -556,7 +701,7 @@ export function TeamSettingsView({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left border-collapse">
+            <table className="w-full min-w-[780px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-white/[0.08] bg-[#0D0F13]/60 text-[11px] font-medium text-[#A6B0BF]">
                   <th className="py-3 pl-5 pr-2 w-12">Аватар</th>
@@ -564,6 +709,7 @@ export function TeamSettingsView({
                   <th className="py-3 px-3">Игровая роль</th>
                   <th className="py-3 px-3">Состав</th>
                   <th className="py-3 px-3">Роль доступа</th>
+                  <th className="py-3 px-3">SteamID64</th>
                   <th className="py-3 px-3 text-right">Явка</th>
                   <th className="py-3 pl-3 pr-5 text-right">Действия</th>
                 </tr>
@@ -571,28 +717,42 @@ export function TeamSettingsView({
               <tbody className="divide-y divide-white/[0.06]">
                 {team.members.map((member) => {
                   const isMe = member.id === team.myMemberId;
+                  const canEditSteam = canEditMemberSteam(member);
                   return (
                     <tr
                       key={member.id}
                       className="hover:bg-white/[0.025] transition-colors"
                     >
                       <td className="py-3 pl-5 pr-2">
-                        <PlayerAvatar nick={member.nick} sizeClass="w-8 h-8" textClass="text-[11px]" />
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLeetifyMemberId(member.id)}
+                          aria-label={`Статистика ${member.nick}`}
+                          className="cursor-pointer block"
+                        >
+                          <PlayerAvatar nick={member.nick} sizeClass="w-8 h-8" textClass="text-[11px]" />
+                        </button>
                       </td>
                       <td className="py-3 px-3">
-                        <p className="text-sm font-semibold text-[#F4F6F9] whitespace-nowrap">
-                          {member.nick}
-                          {isMe && (
-                            <span className="text-[11px] font-medium brand-text ml-1.5">
-                              вы
-                            </span>
-                          )}
-                        </p>
-                        {member.telegramUsername && (
-                          <p className="text-[11px] text-[#6B7482] font-mono-tabular">
-                            @{member.telegramUsername}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLeetifyMemberId(member.id)}
+                          className="text-left group cursor-pointer"
+                        >
+                          <p className="text-sm font-semibold text-[#F4F6F9] group-hover:text-[var(--brand-accent)] transition-colors whitespace-nowrap">
+                            {member.nick}
+                            {isMe && (
+                              <span className="text-[11px] font-medium brand-text ml-1.5">
+                                вы
+                              </span>
+                            )}
                           </p>
-                        )}
+                          {member.telegramUsername && (
+                            <p className="text-[11px] text-[#6B7482] font-mono-tabular">
+                              @{member.telegramUsername}
+                            </p>
+                          )}
+                        </button>
                       </td>
                       <td className="py-3 px-3 text-xs text-[#F4F6F9] whitespace-nowrap">
                         {member.gameRole}
@@ -628,11 +788,55 @@ export function TeamSettingsView({
                           </span>
                         )}
                       </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {member.steamId64 ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLeetifyMemberId(member.id)}
+                              className="text-xs font-mono-tabular text-[#A6B0BF] hover:text-[var(--brand-accent)] transition-colors cursor-pointer"
+                              title="Открыть статистику Leetify"
+                            >
+                              {member.steamId64.slice(-6)}
+                            </button>
+                            {canEditSteam && (
+                              <button
+                                type="button"
+                                onClick={() => setSteamEditMember(member)}
+                                aria-label={`Изменить SteamID64 для ${member.nick}`}
+                                className="p-1 rounded-md text-[#747F91] hover:text-[#F4F6F9] hover:bg-white/[0.06] cursor-pointer"
+                              >
+                                <Link2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        ) : canEditSteam ? (
+                          <button
+                            type="button"
+                            onClick={() => setSteamEditMember(member)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium brand-text hover:underline cursor-pointer"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            Привязать
+                          </button>
+                        ) : (
+                          <span className="text-xs text-[#6B7482]">—</span>
+                        )}
+                      </td>
                       <td className="py-3 px-3 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
                         {getPlayerAttendance(member.id)}
                       </td>
                       <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedLeetifyMemberId(member.id)}
+                            title="Статистика Leetify"
+                            aria-label={`Открыть статистику ${member.nick}`}
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-white/10 bg-[#171A21] hover:bg-[#1E222B] text-[#A6B0BF] hover:text-[var(--brand-accent)] cursor-pointer transition-colors"
+                          >
+                            <BarChart3 className="w-3.5 h-3.5" />
+                          </button>
                           {canEditRoster && (
                             <button
                               type="button"
@@ -674,97 +878,325 @@ export function TeamSettingsView({
         </SurfaceCard>
       )}
 
-      {/* SUB-TAB: СТАТИСТИКА */}
+      {/* SUB-TAB: СТАТИСТИКА (Leetify Public CS API + Team Summary) */}
       {subTab === 'stats' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <SurfaceCard className="lg:col-span-6 rounded-2xl p-5 sm:p-6 space-y-5">
-            <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-              Сводка команды
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4">
-                <p className="text-xs text-[#A6B0BF]">Победы</p>
-                <p className="text-3xl font-bold text-[#22C55E] mt-1 leading-none">
-                  <AnimatedNumber value={completedSummary?.w ?? team.stats.wins} />
+        <div className="space-y-5">
+          {/* Leetify Roster Stats Card */}
+          <SurfaceCard className="rounded-2xl overflow-hidden">
+            <div className="p-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08]">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
+                  Статистика игроков · Leetify
+                </h2>
+                <p className="text-xs text-[#A6B0BF] mt-0.5">
+                  Официальные данные Leetify Public CS API. Нажмите на игрока для графиков и истории матчей.
                 </p>
               </div>
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4">
-                <p className="text-xs text-[#A6B0BF]">Поражения</p>
-                <p className="text-3xl font-bold text-[#EF4444] mt-1 leading-none">
-                  <AnimatedNumber value={completedSummary?.l ?? team.stats.losses} />
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 col-span-2 sm:col-span-1">
-                <p className="text-xs text-[#A6B0BF]">Винрейт</p>
-                <p className="text-3xl font-bold text-[#F4F6F9] mt-1 leading-none">
-                  <AnimatedNumber value={completedSummary?.winrate ?? manualWinRate} suffix="%" />
-                </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {leetifyFetchedAt && (
+                  <span className="text-[11px] font-mono-tabular text-[#747F91]">
+                    {formatDateTime(leetifyFetchedAt)}
+                  </span>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={leetifyLoading || leetifyRefreshing}
+                  onClick={() => loadLeetifyTeam(true)}
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${leetifyRefreshing ? 'animate-spin' : ''}`}
+                  />
+                  {leetifyRefreshing ? 'Обновление...' : 'Обновить статистику'}
+                </Button>
               </div>
             </div>
-            <p className="text-xs text-[#A6B0BF] leading-relaxed">
-              {completedSummary
-                ? `Рассчитано автоматически по ${completedSummary.count} завершённым матчам.`
-                : 'Завершённых матчей с результатами пока нет — используются значения ручного учёта.'}
-            </p>
+
+            {!leetifyConfigured && (
+              <div className="px-5 py-3.5 bg-[#F59E0B]/10 border-b border-[#F59E0B]/25 flex items-start gap-2.5 text-xs text-[#FCD34D]">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Переменная окружения <span className="font-mono-tabular font-semibold">LEETIFY_API_KEY</span> не найдена на сервере. В окружении Production на Vercel статистика загрузится автоматически.
+                </span>
+              </div>
+            )}
+
+            {leetifyError && (
+              <div className="px-5 py-3 bg-[#EF4444]/10 border-b border-[#EF4444]/25 text-xs text-[#FCA5A5]">
+                {leetifyError}
+              </div>
+            )}
+
+            {leetifyLoading ? (
+              <div className="p-5 space-y-2.5">
+                {Array.from({ length: Math.max(2, Math.min(5, team.members.length)) }).map(
+                  (_, i) => (
+                    <div
+                      key={i}
+                      className="h-12 rounded-xl skeleton-shimmer border border-white/[0.05]"
+                    />
+                  )
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-white/[0.08] bg-[#0D0F13]/60 text-[11px] font-medium text-[#A6B0BF]">
+                      <th className="py-3 pl-5 pr-3">Игрок</th>
+                      <th className="py-3 px-2.5 text-right">Premier</th>
+                      <th className="py-3 px-2.5 text-right">Leetify</th>
+                      <th className="py-3 px-2.5 text-right">Aim</th>
+                      <th className="py-3 px-2.5 text-right">Positioning</th>
+                      <th className="py-3 px-2.5 text-right">Utility</th>
+                      <th className="py-3 px-2.5 text-right">K/D</th>
+                      <th className="py-3 px-2.5 text-right">ADR</th>
+                      <th className="py-3 pl-2.5 pr-5 text-right">Win Rate</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {team.members.map((member) => {
+                      const st = leetifyMap[member.id];
+                      const canEditSteam = canEditMemberSteam(member);
+                      const hasData = st?.status === 'ok';
+                      return (
+                        <tr
+                          key={member.id}
+                          onClick={() => setSelectedLeetifyMemberId(member.id)}
+                          className="hover:bg-white/[0.03] transition-colors cursor-pointer"
+                        >
+                          <td className="py-3 pl-5 pr-3 whitespace-nowrap">
+                            <div className="flex items-center gap-2.5">
+                              <PlayerAvatar
+                                nick={member.nick}
+                                sizeClass="w-8 h-8"
+                                textClass="text-[11px]"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-[#F4F6F9] leading-tight">
+                                  {member.nick}
+                                </p>
+                                <div className="flex items-center gap-2 mt-0.5">
+                                  <span className="text-[11px] text-[#747F91]">
+                                    {member.gameRole}
+                                  </span>
+                                  {!member.steamId64 && canEditSteam && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSteamEditMember(member);
+                                      }}
+                                      className="text-[11px] font-medium brand-text hover:underline cursor-pointer"
+                                    >
+                                      + SteamID64
+                                    </button>
+                                  )}
+                                  {st?.status === 'private' && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] text-[#F59E0B]">
+                                      <Lock className="w-2.5 h-2.5" />
+                                      Приватный
+                                    </span>
+                                  )}
+                                  {st?.status === 'not_found' && (
+                                    <span className="text-[10px] text-[#FCA5A5]">
+                                      Не найден
+                                    </span>
+                                  )}
+                                  {st?.status === 'rate_limited' && (
+                                    <span className="text-[10px] text-[#F59E0B]">
+                                      Лимит API
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td
+                            className={`py-3 px-2.5 text-right font-mono-tabular text-xs font-semibold whitespace-nowrap ${
+                              hasData ? getPremierColorClass(st.premier) : 'text-[#6B7482]'
+                            }`}
+                          >
+                            {hasData ? formatPremierRating(st.premier) : '—'}
+                          </td>
+                          <td
+                            className={`py-3 px-2.5 text-right font-mono-tabular text-xs font-bold whitespace-nowrap ${
+                              hasData
+                                ? getLeetifyRatingColorClass(st.leetifyRating)
+                                : 'text-[#6B7482]'
+                            }`}
+                          >
+                            {hasData ? formatLeetifyRating(st.leetifyRating) : '—'}
+                          </td>
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                            {hasData ? formatDecimal(st.aim, 1) : '—'}
+                          </td>
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                            {hasData ? formatDecimal(st.positioning, 1) : '—'}
+                          </td>
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                            {hasData ? formatDecimal(st.utility, 1) : '—'}
+                          </td>
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs font-semibold text-[#F4F6F9] whitespace-nowrap">
+                            {hasData ? formatDecimal(st.kd, 2) : '—'}
+                          </td>
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                            {hasData ? formatDecimal(st.adr, 1) : '—'}
+                          </td>
+                          <td className="py-3 pl-2.5 pr-5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                            {hasData ? formatPercent(st.winrate, 1) : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {/* Real average row computed only across loaded public profiles */}
+                    {teamLeetifyAverages && (
+                      <tr className="bg-[#0D0F13]/75 border-t border-white/[0.1] font-semibold">
+                        <td className="py-3 pl-5 pr-3 text-xs text-[#A6B0BF] whitespace-nowrap">
+                          Среднее по команде ({teamLeetifyAverages.count})
+                        </td>
+                        <td
+                          className={`py-3 px-2.5 text-right font-mono-tabular text-xs whitespace-nowrap ${getPremierColorClass(
+                            teamLeetifyAverages.premier
+                          )}`}
+                        >
+                          {formatPremierRating(
+                            teamLeetifyAverages.premier !== null
+                              ? Math.round(teamLeetifyAverages.premier)
+                              : null
+                          )}
+                        </td>
+                        <td
+                          className={`py-3 px-2.5 text-right font-mono-tabular text-xs whitespace-nowrap ${getLeetifyRatingColorClass(
+                            teamLeetifyAverages.leetifyRating
+                          )}`}
+                        >
+                          {formatLeetifyRating(teamLeetifyAverages.leetifyRating)}
+                        </td>
+                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                          {formatDecimal(teamLeetifyAverages.aim, 1)}
+                        </td>
+                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                          {formatDecimal(teamLeetifyAverages.positioning, 1)}
+                        </td>
+                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                          {formatDecimal(teamLeetifyAverages.utility, 1)}
+                        </td>
+                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                          {formatDecimal(teamLeetifyAverages.kd, 2)}
+                        </td>
+                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                          {formatDecimal(teamLeetifyAverages.adr, 1)}
+                        </td>
+                        <td className="py-3 pl-2.5 pr-5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                          {formatPercent(teamLeetifyAverages.winrate, 1)}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="px-5 py-3 border-t border-white/[0.06] bg-[#0D0F13]/50 text-[11px] text-[#747F91] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                K/D и ADR рассчитываются по доступным последним матчам из /v3/profile/matches; Win Rate и рейтинги — из /v3/profile.
+              </span>
+              <span>Кеш: 15 мин · обновление: не чаще 1 раза в минуту</span>
+            </div>
           </SurfaceCard>
 
-          <SurfaceCard className="lg:col-span-6 rounded-2xl p-5 sm:p-6 space-y-4">
-            <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-              Ручные показатели и турнир
-            </h2>
-            <form onSubmit={handleSaveStats} className="space-y-3">
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-[11px] text-[#A6B0BF]">Победы</label>
-                  <input
-                    type="number"
-                    min={0}
-                    disabled={!canEditRoster}
-                    value={wins}
-                    onChange={(e) => setWins(e.target.value)}
-                    className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
-                  />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <SurfaceCard className="lg:col-span-6 rounded-2xl p-5 sm:p-6 space-y-5">
+              <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
+                Сводка команды
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4">
+                  <p className="text-xs text-[#A6B0BF]">Победы</p>
+                  <p className="text-3xl font-bold text-[#22C55E] mt-1 leading-none">
+                    <AnimatedNumber value={completedSummary?.w ?? team.stats.wins} />
+                  </p>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] text-[#A6B0BF]">Поражения</label>
-                  <input
-                    type="number"
-                    min={0}
-                    disabled={!canEditRoster}
-                    value={losses}
-                    onChange={(e) => setLosses(e.target.value)}
-                    className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
-                  />
+                <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4">
+                  <p className="text-xs text-[#A6B0BF]">Поражения</p>
+                  <p className="text-3xl font-bold text-[#EF4444] mt-1 leading-none">
+                    <AnimatedNumber value={completedSummary?.l ?? team.stats.losses} />
+                  </p>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] text-[#A6B0BF]">Серия</label>
-                  <input
-                    type="number"
-                    disabled={!canEditRoster}
-                    value={streak}
-                    onChange={(e) => setStreak(e.target.value)}
-                    className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
-                  />
+                <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 col-span-2 sm:col-span-1">
+                  <p className="text-xs text-[#A6B0BF]">Винрейт</p>
+                  <p className="text-3xl font-bold text-[#F4F6F9] mt-1 leading-none">
+                    <AnimatedNumber value={completedSummary?.winrate ?? manualWinRate} suffix="%" />
+                  </p>
                 </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-[11px] text-[#A6B0BF]">Лига / турнир</label>
-                <input
-                  type="text"
-                  disabled={!canEditRoster}
-                  value={tournamentNote}
-                  onChange={(e) => setTournamentNote(e.target.value)}
-                  placeholder="Например: открытые квалификации"
-                  className="w-full min-h-[42px] px-3.5 bg-[#171A21] border border-white/10 rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none disabled:opacity-60"
-                />
-              </div>
-              {canEditRoster && (
-                <Button type="submit" variant="primary" size="md" disabled={savingStats}>
-                  {savingStats ? 'Сохранение...' : 'Сохранить'}
-                </Button>
-              )}
-            </form>
-          </SurfaceCard>
+              <p className="text-xs text-[#A6B0BF] leading-relaxed">
+                {completedSummary
+                  ? `Рассчитано автоматически по ${completedSummary.count} завершённым матчам.`
+                  : 'Завершённых матчей с результатами пока нет — используются значения ручного учёта.'}
+              </p>
+            </SurfaceCard>
+
+            <SurfaceCard className="lg:col-span-6 rounded-2xl p-5 sm:p-6 space-y-4">
+              <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
+                Ручные показатели и турнир
+              </h2>
+              <form onSubmit={handleSaveStats} className="space-y-3">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-[#A6B0BF]">Победы</label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!canEditRoster}
+                      value={wins}
+                      onChange={(e) => setWins(e.target.value)}
+                      className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-[#A6B0BF]">Поражения</label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!canEditRoster}
+                      value={losses}
+                      onChange={(e) => setLosses(e.target.value)}
+                      className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-[#A6B0BF]">Серия</label>
+                    <input
+                      type="number"
+                      disabled={!canEditRoster}
+                      value={streak}
+                      onChange={(e) => setStreak(e.target.value)}
+                      className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#A6B0BF]">Лига / турнир</label>
+                  <input
+                    type="text"
+                    disabled={!canEditRoster}
+                    value={tournamentNote}
+                    onChange={(e) => setTournamentNote(e.target.value)}
+                    placeholder="Например: открытые квалификации"
+                    className="w-full min-h-[42px] px-3.5 bg-[#171A21] border border-white/10 rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none disabled:opacity-60"
+                  />
+                </div>
+                {canEditRoster && (
+                  <Button type="submit" variant="primary" size="md" disabled={savingStats}>
+                    {savingStats ? 'Сохранение...' : 'Сохранить'}
+                  </Button>
+                )}
+              </form>
+            </SurfaceCard>
+          </div>
         </div>
       )}
 
@@ -979,6 +1411,21 @@ export function TeamSettingsView({
               />
             </div>
 
+            <div className="space-y-1.5">
+              <label htmlFor="sm-steam" className="text-xs font-medium text-[#A6B0BF] block">
+                SteamID64 (необязательно, для Leetify)
+              </label>
+              <input
+                id="sm-steam"
+                type="text"
+                value={newSteamId64}
+                onFocus={scrollFieldIntoView}
+                onChange={(e) => setNewSteamId64(e.target.value)}
+                placeholder="76561198000000000"
+                className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] placeholder:text-[#6B7482] outline-none"
+              />
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label htmlFor="sm-game-role" className="text-xs font-medium text-[#A6B0BF] block">
@@ -1050,6 +1497,30 @@ export function TeamSettingsView({
             </div>
           </form>
         </ModalSheet>
+      )}
+
+      {/* Player Leetify Profile & Match History Modal */}
+      {selectedLeetifyMember && (
+        <PlayerLeetifyModal
+          teamId={team.id}
+          member={selectedLeetifyMember}
+          canEditSteamId={canEditMemberSteam(selectedLeetifyMember)}
+          onEditSteamId={(m) => setSteamEditMember(m)}
+          onLoaded={(detail) => {
+            setLeetifyMap((prev) => ({ ...prev, [detail.memberId]: detail }));
+          }}
+          onToast={onToast}
+          onClose={() => setSelectedLeetifyMemberId(null)}
+        />
+      )}
+
+      {/* SteamID64 Editor Modal */}
+      {steamEditMember && (
+        <SteamIdModal
+          member={steamEditMember}
+          onSave={handleSaveSteamId}
+          onClose={() => setSteamEditMember(null)}
+        />
       )}
     </div>
   );

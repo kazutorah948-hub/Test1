@@ -60,6 +60,7 @@ export interface TeamMember {
   userId: string | null;
   telegramId: number | null;
   telegramUsername: string | null;
+  steamId64?: string | null;
   nick: string;
   gameRole: string;
   teamRole: TeamRole;
