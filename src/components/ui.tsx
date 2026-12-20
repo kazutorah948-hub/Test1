@@ -153,7 +153,7 @@ export function PlayerAvatar({
 
 export function DashboardSkeleton() {
   return (
-    <div className="max-w-7xl mx-auto px-4 lg:px-6 pt-20 lg:pt-28 pb-28 space-y-5">
+    <div className="w-full page-px-safe main-safe-pad space-y-5">
       {/* Banner skeleton */}
       <div className="h-32 sm:h-36 rounded-2xl skeleton-shimmer border border-white/[0.06]" />
       {/* Asymmetric grid */}

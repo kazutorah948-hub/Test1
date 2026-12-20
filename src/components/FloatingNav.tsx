@@ -10,6 +10,7 @@ import {
   Plus,
   Users,
   Pencil,
+  ExternalLink,
 } from 'lucide-react';
 import {
   TEAM_ROLE_LABELS,
@@ -17,6 +18,11 @@ import {
   type TeamDetail,
   type TeamSummary,
 } from '../types';
+import {
+  EXTERNAL_APP_URL,
+  isTelegramMiniApp,
+  openExternalAppUrl,
+} from '../lib/telegram';
 import { TeamLogo } from './TeamLogo';
 import { FullscreenButton } from './FullscreenButton';
 
@@ -183,11 +189,59 @@ export function FloatingNav({
       </>
     );
 
+  const inTelegram = isTelegramMiniApp();
+
+  const handleOpenInBrowser = () => {
+    openExternalAppUrl(EXTERNAL_APP_URL);
+  };
+
+  const renderOpenInBrowserButton = (compact = false) => {
+    if (inTelegram) {
+      return (
+        <button
+          type="button"
+          onClick={handleOpenInBrowser}
+          title="Открыть в браузере"
+          aria-label="Открыть в браузере"
+          className={
+            compact
+              ? 'h-9 w-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-[#A6B0BF] hover:text-[#F4F6F9] transition-colors cursor-pointer shrink-0'
+              : 'glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] hover:border-white/20 transition-colors cursor-pointer whitespace-nowrap shrink-0'
+          }
+        >
+          <ExternalLink className="w-4 h-4 shrink-0" />
+          {!compact && <span>Открыть в браузере</span>}
+        </button>
+      );
+    }
+
+    return (
+      <a
+        href={EXTERNAL_APP_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Открыть в браузере"
+        aria-label="Открыть в браузере"
+        className={
+          compact
+            ? 'h-9 w-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-[#A6B0BF] hover:text-[#F4F6F9] transition-colors shrink-0'
+            : 'glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] hover:border-white/20 transition-colors whitespace-nowrap shrink-0'
+        }
+      >
+        <ExternalLink className="w-4 h-4 shrink-0" />
+        {!compact && <span className="hidden xl:inline">Открыть в браузере</span>}
+      </a>
+    );
+  };
+
   return (
     <>
-      {/* Desktop Floating Glass Bar */}
-      <header className="hidden lg:block fixed top-3 left-0 right-0 z-40 px-6 pointer-events-none">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+      {/* Desktop Floating Glass Bar (uses full available viewport width) */}
+      <header
+        style={{ top: 'calc(0.75rem + var(--safe-top))' }}
+        className="hidden lg:block fixed left-0 right-0 z-40 page-px-safe pointer-events-none"
+      >
+        <div className="w-full flex items-center justify-between gap-3">
           {/* Team Switcher pill */}
           <div className="relative pointer-events-auto">
             <button
@@ -262,12 +316,13 @@ export function FloatingNav({
             </div>
           </nav>
 
-          {/* Right Profile Trigger + Desktop Fullscreen toggle */}
-          <div className="pointer-events-auto flex items-center gap-2">
+          {/* Right Profile Trigger + Open in Browser + Fullscreen toggle */}
+          <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+            {renderOpenInBrowserButton(false)}
             <button
               type="button"
               onClick={onOpenProfile}
-              className="glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 hover:border-white/20 transition-colors cursor-pointer max-w-[190px]"
+              className="glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 hover:border-white/20 transition-colors cursor-pointer max-w-[180px]"
             >
               <span className="w-6 h-6 rounded-md bg-white/[0.08] border border-white/10 flex items-center justify-center font-display text-[11px] font-semibold text-[#F4F6F9] shrink-0">
                 {(activeNick || 'P').slice(0, 2).toUpperCase()}
@@ -282,16 +337,16 @@ export function FloatingNav({
         </div>
       </header>
 
-      {/* Mobile Floating Top Bar */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 px-3 pt-2.5 pt-safe pointer-events-none">
-        <div className="glass-nav h-12 px-2 rounded-2xl flex items-center justify-between gap-2 pointer-events-auto">
-          <div className="relative min-w-0">
+      {/* Mobile Floating Top Bar (respects Telegram safeAreaInset + contentSafeAreaInset) */}
+      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 page-px-safe header-safe-top pointer-events-none">
+        <div className="glass-nav h-12 px-2 rounded-2xl flex items-center justify-between gap-1.5 pointer-events-auto">
+          <div className="relative min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setSwitcherOpen((v) => !v)}
               aria-expanded={switcherOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-2 h-9 pl-1 pr-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer max-w-[200px]"
+              className="flex items-center gap-2 h-9 pl-1 pr-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer max-w-full"
             >
               <TeamLogo
                 name={activeTeam.name}
@@ -313,21 +368,25 @@ export function FloatingNav({
             {renderSwitcherDropdown('left-0')}
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenProfile}
-            className="h-9 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 flex items-center gap-1.5 text-xs font-medium text-[#F4F6F9] max-w-[125px] shrink-0 cursor-pointer"
-          >
-            <span className="truncate">{activeNick}</span>
-            <Pencil className="w-3 h-3 brand-text shrink-0" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <FullscreenButton size="compact" onError={onToast} />
+            {inTelegram && renderOpenInBrowserButton(true)}
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="h-9 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 flex items-center gap-1.5 text-xs font-medium text-[#F4F6F9] max-w-[96px] sm:max-w-[120px] shrink-0 cursor-pointer"
+            >
+              <span className="truncate">{activeNick}</span>
+              <Pencil className="w-3 h-3 brand-text shrink-0" />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Mobile Floating Bottom Glass Navigation Dock */}
       <nav
         aria-label="Навигация по разделам"
-        className="lg:hidden fixed bottom-3 left-3 right-3 z-40 pb-safe pointer-events-none"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 page-px-safe dock-safe-bottom pointer-events-none"
       >
         <div className="glass-nav rounded-2xl p-1 pointer-events-auto relative">
           <div className="relative grid grid-cols-5 h-[58px]">

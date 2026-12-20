@@ -22,13 +22,17 @@ import {
   extractPaletteFromLogo,
 } from './lib/colorTheme';
 import {
+  EXTERNAL_APP_URL,
   getTelegramInitData,
   getTelegramStartParam,
   hapticLight,
   hapticSelect,
   hapticSuccess,
   initTelegramWebApp,
+  isTelegramMiniApp,
+  openExternalAppUrl,
 } from './lib/telegram';
+import { ExternalLink } from 'lucide-react';
 import { FloatingNav } from './components/FloatingNav';
 import { DashboardView } from './components/DashboardView';
 import { MatchesView } from './components/MatchesView';
@@ -157,7 +161,11 @@ export default function App() {
 
   // Initialize Telegram WebApp SDK & authenticate with server
   useEffect(() => {
-    const cleanupTg = initTelegramWebApp();
+    const cleanupTg = initTelegramWebApp({
+      onFullscreenFailed: () => {
+        showToast('Полноэкранный режим недоступен — открыто в развёрнутом виде');
+      },
+    });
     let cancelled = false;
 
     const boot = async () => {
@@ -325,33 +333,52 @@ export default function App() {
 
   // First-time onboarding (user has no teams yet) OR explicit create/join screen
   if (!activeTeam || onboardingOverlay) {
+    const inTg = isTelegramMiniApp();
     return (
       <div className="app-shell bg-[#0A0B0E] text-[#F4F6F9] flex flex-col">
-        <header className="sticky top-0 z-30 px-4 pt-3 pt-safe">
-          <div className="max-w-6xl mx-auto glass-nav h-12 px-4 rounded-2xl flex items-center justify-between">
-            <span className="font-display text-xl font-bold tracking-tight text-[#F4F6F9]">
+        <header className="sticky top-0 z-30 page-px-safe header-safe-top">
+          <div className="w-full glass-nav h-12 px-4 rounded-2xl flex items-center justify-between gap-3">
+            <span className="font-display text-xl font-bold tracking-tight text-[#F4F6F9] truncate">
               {activeTeam ? activeTeam.name : 'CS2 Team Tracker'}
             </span>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 shrink-0">
               {activeTeam && (
                 <button
                   type="button"
                   onClick={() => setOnboardingOverlay(null)}
-                  className="text-xs font-semibold text-[#A6B0BF] hover:text-[#F4F6F9] cursor-pointer"
+                  className="text-xs font-semibold text-[#A6B0BF] hover:text-[#F4F6F9] cursor-pointer whitespace-nowrap"
                 >
                   К команде
                 </button>
               )}
-              <FullscreenButton
-                size="compact"
-                onError={showToast}
-                className="hidden lg:flex"
-              />
+              {inTg ? (
+                <button
+                  type="button"
+                  onClick={() => openExternalAppUrl(EXTERNAL_APP_URL)}
+                  title="Открыть в браузере"
+                  className="h-9 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Открыть в браузере</span>
+                </button>
+              ) : (
+                <a
+                  href={EXTERNAL_APP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Открыть в браузере"
+                  className="hidden sm:inline-flex h-9 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] items-center gap-1.5 whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>Открыть в браузере</span>
+                </a>
+              )}
+              <FullscreenButton size="compact" onError={showToast} />
             </div>
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-6 py-6">
+        <main className="flex-1 w-full page-px-safe onboarding-main-safe">
           <OnboardingView
             initialMode={onboardingOverlay ?? 'choose'}
             initialInviteCode={pendingInviteCode}
@@ -397,8 +424,8 @@ export default function App() {
         onToast={showToast}
       />
 
-      {/* Main Content */}
-      <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-4 lg:px-6 pt-[72px] lg:pt-[84px] pb-28 lg:pb-12">
+      {/* Main Content — full available viewport width with safe-area padding */}
+      <main className="relative z-10 flex-1 w-full page-px-safe main-safe-pad">
         <div key={`${activeTeam.id}-${activeTab}`} className="view-enter">
           {activeTab === 'dashboard' && (
             <DashboardView

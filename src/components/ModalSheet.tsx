@@ -75,7 +75,7 @@ export function ModalSheet({
       >
         {/* Compact pinned header (~52px) */}
         <header className="shrink-0 bg-[#0A0B0E] sm:bg-[#111318] border-b border-white/[0.08] pt-safe">
-          <div className="h-[52px] px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="h-[52px] modal-px-safe flex items-center justify-between gap-3">
             <h2
               id={titleId}
               className="font-display text-xl sm:text-2xl font-semibold text-[#F4F6F9] tracking-tight leading-none truncate"
@@ -94,7 +94,7 @@ export function ModalSheet({
         </header>
 
         {/* Single scrollable container for all fields AND action buttons */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain modal-scroll-area px-4 sm:px-6 pt-5 pb-8 sm:pb-6 pb-safe">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain modal-scroll-area modal-body-safe pt-5">
           {children}
         </div>
       </div>

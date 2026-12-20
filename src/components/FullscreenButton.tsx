@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
+import {
+  exitTelegramFullscreen,
+  getTelegramWebApp,
+  isTelegramFullscreenActive,
+  isTelegramFullscreenSupported,
+  isTelegramMiniApp,
+  requestTelegramFullscreen,
+} from '../lib/telegram';
 
 interface FullscreenButtonProps {
   onError?: (msg: string) => void;
@@ -7,28 +15,57 @@ interface FullscreenButtonProps {
   className?: string;
 }
 
+type FullscreenMode = 'none' | 'telegram' | 'browser';
+
 export function FullscreenButton({
   onError,
   size = 'default',
   className = '',
 }: FullscreenButtonProps) {
-  const [supported, setSupported] = useState(false);
+  const [mode, setMode] = useState<FullscreenMode>('none');
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
-    const canFullscreen =
-      typeof document !== 'undefined' &&
-      Boolean(
-        document.fullscreenEnabled ||
-          (document as Document & { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled
-      );
-    setSupported(canFullscreen);
+    const inTg = isTelegramMiniApp();
+    const tg = getTelegramWebApp();
 
+    if (inTg && isTelegramFullscreenSupported()) {
+      setMode('telegram');
+      setIsFullscreen(isTelegramFullscreenActive());
+
+      const handleTgChange = () => {
+        setIsFullscreen(isTelegramFullscreenActive());
+      };
+      const handleTgFailed = () => {
+        setIsFullscreen(isTelegramFullscreenActive());
+      };
+
+      tg?.onEvent?.('fullscreenChanged', handleTgChange);
+      tg?.onEvent?.('fullscreenFailed', handleTgFailed);
+      return () => {
+        tg?.offEvent?.('fullscreenChanged', handleTgChange);
+        tg?.offEvent?.('fullscreenFailed', handleTgFailed);
+      };
+    }
+
+    // Outside Telegram (or desktop Telegram where Bot API fullscreen is unavailable),
+    // use standard Browser Fullscreen API when supported by the host window.
+    const doc = document as Document & {
+      webkitFullscreenEnabled?: boolean;
+      webkitFullscreenElement?: Element | null;
+    };
+    const canBrowserFullscreen =
+      !inTg && Boolean(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
+
+    if (!canBrowserFullscreen) {
+      setMode('none');
+      return;
+    }
+
+    setMode('browser');
     const sync = () => {
-      const doc = document as Document & { webkitFullscreenElement?: Element | null };
       setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
     };
-
     sync();
     document.addEventListener('fullscreenchange', sync);
     document.addEventListener('webkitfullscreenchange', sync);
@@ -38,9 +75,21 @@ export function FullscreenButton({
     };
   }, []);
 
-  if (!supported) return null;
+  if (mode === 'none') return null;
 
   const toggleFullscreen = async () => {
+    if (mode === 'telegram') {
+      if (isTelegramFullscreenActive()) {
+        exitTelegramFullscreen();
+      } else {
+        const ok = requestTelegramFullscreen();
+        if (!ok) {
+          onError?.('Полноэкранный режим не поддерживается этим клиентом Telegram');
+        }
+      }
+      return;
+    }
+
     const doc = document as Document & {
       webkitFullscreenElement?: Element | null;
       webkitExitFullscreen?: () => Promise<void> | void;
@@ -70,7 +119,7 @@ export function FullscreenButton({
 
   const sizeClass =
     size === 'compact'
-      ? 'h-8 w-8 rounded-lg hover:bg-white/[0.06]'
+      ? 'h-9 w-9 rounded-xl bg-white/[0.05] border border-white/10 hover:border-white/20'
       : 'glass-nav h-12 w-12 rounded-2xl hover:border-white/20';
 
   return (
@@ -78,7 +127,7 @@ export function FullscreenButton({
       type="button"
       onClick={toggleFullscreen}
       aria-label={isFullscreen ? 'Выйти из полного экрана' : 'На весь экран'}
-      title={isFullscreen ? 'Выйти из полного экрана (Esc)' : 'На весь экран'}
+      title={isFullscreen ? 'Выйти из полного экрана' : 'На весь экран'}
       className={`flex items-center justify-center text-[#A6B0BF] hover:text-[#F4F6F9] transition-colors cursor-pointer shrink-0 ${sizeClass} ${className}`}
     >
       {isFullscreen ? (
