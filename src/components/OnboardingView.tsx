@@ -75,8 +75,16 @@ export function OnboardingView({
 
   const extractCode = (raw: string): string => {
     const trimmed = raw.trim();
-    if (trimmed.includes('invite=')) {
-      return new URLSearchParams(trimmed.split('?')[1] ?? '').get('invite') ?? trimmed;
+    if (!trimmed) return '';
+    if (trimmed.includes('?')) {
+      const query = trimmed.slice(trimmed.indexOf('?') + 1).split('#')[0] ?? '';
+      const params = new URLSearchParams(query);
+      const inviteParam = params.get('invite');
+      if (inviteParam) return inviteParam.trim().toUpperCase();
+      const startAppParam = params.get('startapp');
+      if (startAppParam) {
+        return startAppParam.trim().replace(/^join_/i, '').toUpperCase();
+      }
     }
     return trimmed.replace(/^join_/i, '').toUpperCase();
   };

@@ -125,8 +125,36 @@ function cleanString(raw: unknown, maxLen: number): string {
   return raw.trim().slice(0, maxLen);
 }
 
+function extractInviteCode(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('?')) {
+    const query = trimmed.slice(trimmed.indexOf('?') + 1).split('#')[0] ?? '';
+    const params = new URLSearchParams(query);
+    const inviteParam = params.get('invite');
+    if (inviteParam) return inviteParam.trim().toUpperCase();
+    const startAppParam = params.get('startapp');
+    if (startAppParam) {
+      return startAppParam.trim().replace(/^join_/i, '').toUpperCase();
+    }
+  }
+  return trimmed.replace(/^join_/i, '').toUpperCase();
+}
+
+function generateUniqueInviteCode(): string {
+  const db = getDb();
+  const existing = new Set(
+    Object.values(db.teams).map((t) => t.inviteCode.toUpperCase())
+  );
+  for (let i = 0; i < 10; i++) {
+    const candidate = generateInviteCode();
+    if (!existing.has(candidate.toUpperCase())) return candidate;
+  }
+  return generateInviteCode();
+}
+
 function findTeamByInviteCode(code: string): TeamRecord | null {
-  const normalized = code.trim().toUpperCase();
+  const normalized = extractInviteCode(code);
   if (!normalized) return null;
   const db = getDb();
   return (
@@ -373,7 +401,7 @@ export function createApiApp() {
       tag,
       logoUrl,
       brandColor,
-      inviteCode: generateInviteCode(),
+      inviteCode: generateUniqueInviteCode(),
       inviteEnabled: true,
       telegramGroupId: null,
       telegramGroupTitle: null,
@@ -414,10 +442,8 @@ export function createApiApp() {
       return;
     }
 
-    const rawCode = cleanString(req.body?.inviteCode, 64);
-    const extractedCode = rawCode.includes('invite=')
-      ? new URLSearchParams(rawCode.split('?')[1] ?? '').get('invite') ?? rawCode
-      : rawCode.replace(/^join_/i, '');
+    const rawCode = cleanString(req.body?.inviteCode, 256);
+    const extractedCode = extractInviteCode(rawCode);
 
     const team = findTeamByInviteCode(extractedCode);
     if (!team) {
@@ -507,8 +533,10 @@ export function createApiApp() {
       team.brandColor = nextColor;
     }
 
-    if (typeof req.body?.inviteEnabled === 'boolean') {
+    let inviteEnabledChanged: boolean | null = null;
+    if (typeof req.body?.inviteEnabled === 'boolean' && req.body.inviteEnabled !== team.inviteEnabled) {
       team.inviteEnabled = req.body.inviteEnabled;
+      inviteEnabledChanged = req.body.inviteEnabled;
     }
 
     if (req.body?.telegramGroupId !== undefined) {
@@ -533,7 +561,27 @@ export function createApiApp() {
       team.telegramGroupTitle = cleanString(req.body.telegramGroupTitle, 80) || null;
     }
 
-    appendActivity(team, 'settings', 'Обновлён профиль команды', ctx.member.nick);
+    const onlyInviteToggled =
+      inviteEnabledChanged !== null &&
+      req.body?.name === undefined &&
+      req.body?.tag === undefined &&
+      req.body?.logoUrl === undefined &&
+      req.body?.brandColor === undefined &&
+      req.body?.telegramGroupId === undefined &&
+      req.body?.telegramGroupTitle === undefined;
+
+    if (onlyInviteToggled) {
+      appendActivity(
+        team,
+        'settings',
+        inviteEnabledChanged
+          ? 'Приглашения по коду включены'
+          : 'Приглашения по коду отключены',
+        ctx.member.nick
+      );
+    } else {
+      appendActivity(team, 'settings', 'Обновлён профиль команды', ctx.member.nick);
+    }
     team.updatedAt = new Date().toISOString();
     await saveDb();
 
@@ -553,8 +601,9 @@ export function createApiApp() {
         res.status(403).json({ error: 'Только менеджер может обновлять ссылку-приглашение' });
         return;
       }
-      ctx.team.inviteCode = generateInviteCode();
+      ctx.team.inviteCode = generateUniqueInviteCode();
       ctx.team.updatedAt = new Date().toISOString();
+      appendActivity(ctx.team, 'settings', 'Создан новый код приглашения', ctx.member.nick);
       await saveDb();
       res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
     }

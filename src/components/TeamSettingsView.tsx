@@ -60,12 +60,13 @@ interface TeamSettingsViewProps {
   onToast: (msg: string) => void;
 }
 
-type SettingsSubTab = 'profile' | 'roster' | 'stats' | 'settings';
+type SettingsSubTab = 'profile' | 'roster' | 'stats' | 'invites' | 'settings';
 
 const SUB_TABS: { id: SettingsSubTab; label: string }[] = [
   { id: 'profile', label: 'Профиль' },
   { id: 'roster', label: 'Состав' },
   { id: 'stats', label: 'Статистика' },
+  { id: 'invites', label: 'Приглашения' },
   { id: 'settings', label: 'Настройки' },
 ];
 
@@ -127,6 +128,8 @@ export function TeamSettingsView({
   const [steamEditMember, setSteamEditMember] = useState<TeamMember | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [rotatingInvite, setRotatingInvite] = useState(false);
+  const [togglingInvite, setTogglingInvite] = useState(false);
   const [error, setError] = useState('');
   const [showBotApiDocs, setShowBotApiDocs] = useState(false);
 
@@ -258,12 +261,32 @@ export function TeamSettingsView({
 
   const copyValue = async (key: string, value: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(value);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(value);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
       setCopiedKey(key);
       onToast(label);
       window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
     } catch {
-      onToast('Не удалось скопировать');
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = value;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error('execCommand copy failed');
+        setCopiedKey(key);
+        onToast(label);
+        window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+      } catch {
+        onToast('Не удалось скопировать');
+      }
     }
   };
 
@@ -344,16 +367,24 @@ export function TeamSettingsView({
   };
 
   const handleRotateInvite = async () => {
+    if (rotatingInvite) return;
+    setError('');
+    setRotatingInvite(true);
     try {
       const res = await api.rotateInvite(team.id);
       onTeamUpdated(res.team);
       onToast('Создан новый код приглашения');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось обновить код');
+    } finally {
+      setRotatingInvite(false);
     }
   };
 
   const handleToggleInvite = async () => {
+    if (togglingInvite) return;
+    setError('');
+    setTogglingInvite(true);
     try {
       const res = await api.updateTeam(team.id, {
         inviteEnabled: !team.inviteEnabled,
@@ -362,6 +393,8 @@ export function TeamSettingsView({
       onToast(res.team.inviteEnabled ? 'Приглашения включены' : 'Приглашения отключены');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка обновления');
+    } finally {
+      setTogglingInvite(false);
     }
   };
 
@@ -1200,96 +1233,189 @@ export function TeamSettingsView({
         </div>
       )}
 
-      {/* SUB-TAB: НАСТРОЙКИ (Invites & Telegram Integration) */}
-      {subTab === 'settings' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Invite Link */}
-          <SurfaceCard className="rounded-2xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9] flex items-center gap-2">
-                <Link2 className="w-4 h-4 brand-text" />
-                Ссылка-приглашение
+      {/* SUB-TAB: ПРИГЛАШЕНИЯ */}
+      {subTab === 'invites' && (
+        <SurfaceCard className="rounded-2xl p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
+            <div className="space-y-0.5">
+              <h2 className="font-display text-2xl font-semibold text-[#F4F6F9] flex items-center gap-2">
+                <Link2 className="w-5 h-5 brand-text" />
+                Приглашения в команду
               </h2>
-              {isManager && (
-                <button
-                  type="button"
-                  onClick={handleToggleInvite}
-                  className={`text-xs font-semibold cursor-pointer ${
-                    team.inviteEnabled ? 'text-[#4ADE80]' : 'text-[#FCA5A5]'
+              <p className="text-xs text-[#A6B0BF]">
+                {team.inviteEnabled
+                  ? 'Новые участники могут вступить по текущему коду или ссылке.'
+                  : 'Вступление по коду и ссылкам сейчас отключено.'}
+              </p>
+            </div>
+            <span
+              className={`text-xs font-semibold px-2.5 py-1 rounded-lg border ${
+                team.inviteEnabled
+                  ? 'text-[#4ADE80] border-[#4ADE80]/30 bg-[#4ADE80]/10'
+                  : 'text-[#FCA5A5] border-[#EF4444]/30 bg-[#EF4444]/10'
+              }`}
+            >
+              {team.inviteEnabled ? 'Активны' : 'Отключены'}
+            </span>
+          </div>
+
+          {team.inviteCode ? (
+            <div className="space-y-5">
+              {/* Current invite code */}
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-[#A6B0BF]">Текущий код приглашения</div>
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-3 p-4 bg-[#171A21] border border-white/10 rounded-xl transition-opacity ${
+                    team.inviteEnabled ? '' : 'opacity-60'
                   }`}
                 >
-                  {team.inviteEnabled ? 'Включено' : 'Отключено'}
-                </button>
-              )}
-            </div>
-
-            {team.inviteCode ? (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2 p-3.5 bg-[#171A21] border border-white/10 rounded-xl">
-                  <span className="font-mono-tabular text-base font-bold brand-text tracking-wider">
+                  <span className="font-mono-tabular text-xl sm:text-2xl font-bold brand-text tracking-[0.14em] select-all">
                     {team.inviteCode}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      copyValue('inv-code', team.inviteCode!, 'Код приглашения скопирован')
+                    }
+                  >
+                    {copiedKey === 'inv-code' ? (
+                      <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedKey === 'inv-code' ? 'Скопировано' : 'Копировать код'}
+                  </Button>
+                </div>
+              </div>
+
+              {/* Join links */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-[#A6B0BF]">Ссылка для вступления</div>
+                  <div
+                    className={`flex items-center gap-2 p-2.5 pl-3.5 bg-[#171A21] border border-white/10 rounded-xl transition-opacity ${
+                      team.inviteEnabled ? '' : 'opacity-60'
+                    }`}
+                  >
+                    <span className="flex-1 min-w-0 truncate font-mono-tabular text-xs text-[#F4F6F9] select-all">
+                      {webInviteLink}
+                    </span>
                     <Button
                       variant="secondary"
                       size="sm"
                       onClick={() =>
-                        copyValue('inv-code', team.inviteCode!, 'Код приглашения скопирован')
+                        copyValue('inv-web', webInviteLink, 'Ссылка для вступления скопирована')
                       }
+                      className="shrink-0"
                     >
-                      {copiedKey === 'inv-code' ? 'Готово' : 'Код'}
+                      {copiedKey === 'inv-web' ? (
+                        <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 brand-text" />
+                      )}
+                      {copiedKey === 'inv-web' ? 'Готово' : 'Копировать ссылку'}
                     </Button>
-                    {isManager && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={handleRotateInvite}
-                        aria-label="Сгенерировать новый код"
-                        className="px-2.5"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                      </Button>
-                    )}
                   </div>
                 </div>
 
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() =>
-                    copyValue('inv-web', webInviteLink, 'Ссылка на сайт скопирована')
-                  }
-                  className="w-full"
-                >
-                  <Copy className="w-3.5 h-3.5 brand-text" />
-                  {copiedKey === 'inv-web'
-                    ? 'Ссылка скопирована'
-                    : 'Скопировать веб-ссылку для вступления'}
-                </Button>
-
                 {tgInviteLink && (
-                  <Button
-                    variant="primary"
-                    size="md"
-                    onClick={() =>
-                      copyValue('inv-tg', tgInviteLink, 'Telegram Mini App ссылка скопирована')
-                    }
-                    className="w-full"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    {copiedKey === 'inv-tg'
-                      ? 'Скопировано'
-                      : 'Скопировать ссылку для Telegram Mini App'}
-                  </Button>
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-[#A6B0BF]">
+                      Ссылка для Telegram Mini App
+                    </div>
+                    <div
+                      className={`flex items-center gap-2 p-2.5 pl-3.5 bg-[#171A21] border border-white/10 rounded-xl transition-opacity ${
+                        team.inviteEnabled ? '' : 'opacity-60'
+                      }`}
+                    >
+                      <span className="flex-1 min-w-0 truncate font-mono-tabular text-xs text-[#F4F6F9] select-all">
+                        {tgInviteLink}
+                      </span>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() =>
+                          copyValue('inv-tg', tgInviteLink, 'Telegram Mini App ссылка скопирована')
+                        }
+                        className="shrink-0"
+                      >
+                        {copiedKey === 'inv-tg' ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        {copiedKey === 'inv-tg' ? 'Готово' : 'Копировать'}
+                      </Button>
+                    </div>
+                  </div>
                 )}
               </div>
-            ) : (
-              <p className="text-xs text-[#A6B0BF]">
-                Ссылку-приглашение видят менеджер, тренер и капитан команды.
-              </p>
-            )}
-          </SurfaceCard>
 
+              {/* Manager controls */}
+              {isManager ? (
+                <div className="pt-4 border-t border-white/[0.08] space-y-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={handleRotateInvite}
+                      disabled={rotatingInvite || togglingInvite}
+                    >
+                      <RefreshCw
+                        className={`w-4 h-4 ${rotatingInvite ? 'animate-spin' : ''}`}
+                      />
+                      {rotatingInvite ? 'Генерация...' : 'Сгенерировать новый код'}
+                    </Button>
+                    <Button
+                      variant={team.inviteEnabled ? 'danger' : 'primary'}
+                      size="md"
+                      onClick={handleToggleInvite}
+                      disabled={togglingInvite || rotatingInvite}
+                    >
+                      {team.inviteEnabled ? (
+                        <Lock className="w-4 h-4" />
+                      ) : (
+                        <ShieldCheck className="w-4 h-4" />
+                      )}
+                      {togglingInvite
+                        ? 'Сохранение...'
+                        : team.inviteEnabled
+                          ? 'Отключить приглашения'
+                          : 'Включить приглашения'}
+                    </Button>
+                  </div>
+                  <p className="text-[11px] text-[#6B7482] leading-relaxed">
+                    После генерации нового кода старый код и прежние ссылки перестанут работать.
+                    Игроки, вступившие по приглашению, получают роль «Игрок».
+                  </p>
+                </div>
+              ) : (
+                <div className="pt-3 border-t border-white/[0.08] text-xs text-[#6B7482]">
+                  Вы можете копировать код и ссылки. Генерировать новый код и отключать
+                  приглашения может только менеджер команды.
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-start gap-3 p-4 rounded-xl bg-[#0D0F13]/80 border border-white/[0.06]">
+              <Lock className="w-4 h-4 text-[#A6B0BF] shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-[#F4F6F9]">
+                  Доступно только руководству команды
+                </p>
+                <p className="text-xs text-[#A6B0BF] leading-relaxed">
+                  Код приглашения и ссылки для вступления видят менеджер, тренер и капитан команды.
+                </p>
+              </div>
+            </div>
+          )}
+        </SurfaceCard>
+      )}
+
+      {/* SUB-TAB: НАСТРОЙКИ (Telegram Integration) */}
+      {subTab === 'settings' && (
+        <div className="space-y-5">
           {/* Telegram Group & Bot Sync */}
           <SurfaceCard className="rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="border-b border-white/[0.08] pb-3 flex items-center justify-between">
