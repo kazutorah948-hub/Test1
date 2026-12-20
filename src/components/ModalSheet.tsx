@@ -1,6 +1,7 @@
 import { useEffect, type FocusEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { usePreferences } from '../contexts/PreferencesContext';
 
 interface ModalSheetProps {
   title: string;
@@ -27,12 +28,6 @@ export function scrollFieldIntoView(
   }, 250);
 }
 
-/**
- * Full-screen mobile dialog (`fixed inset-0 z-50 bg-[#0A0B0E] flex flex-col`) with a compact
- * pinned 52px header and a single scrollable body container (no fixed bottom footer).
- * On desktop (`sm:`), renders cleanly centered over a frosted backdrop.
- * Portaled to document.body so ancestor transforms never clip its viewport bounds.
- */
 export function ModalSheet({
   title,
   titleId,
@@ -40,6 +35,8 @@ export function ModalSheet({
   maxWidthClass = 'sm:max-w-lg',
   children,
 }: ModalSheetProps) {
+  const { t } = usePreferences();
+
   useEffect(() => {
     const prevBodyOverflow = document.body.style.overflow;
     const prevHtmlOverflow = document.documentElement.style.overflow;
@@ -63,30 +60,30 @@ export function ModalSheet({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] bg-[#0A0B0E] sm:bg-black/72 sm:backdrop-blur-md flex flex-col sm:items-center sm:justify-center sm:p-6 sheet-backdrop"
+      className="fixed inset-0 z-[100] bg-canvas sm:bg-black/55 dark:sm:bg-black/72 sm:backdrop-blur-md flex flex-col sm:items-center sm:justify-center sm:p-6 sheet-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
       onClick={onClose}
     >
       <div
-        className={`w-full h-full sm:h-auto ${maxWidthClass} sm:max-h-[88dvh] bg-[#0A0B0E] sm:bg-[#111318] sm:border sm:border-white/10 sm:rounded-2xl sm:shadow-[0_24px_70px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden sheet-panel`}
+        className={`w-full h-full sm:h-auto ${maxWidthClass} sm:max-h-[88dvh] bg-canvas sm:bg-surface sm:border sm:border-line-strong sm:rounded-2xl sm:shadow-[0_24px_70px_rgba(0,0,0,0.28)] dark:sm:shadow-[0_24px_70px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden sheet-panel`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Compact pinned header (~52px) */}
-        <header className="shrink-0 bg-[#0A0B0E] sm:bg-[#111318] border-b border-white/[0.08] pt-safe">
+        <header className="shrink-0 bg-canvas sm:bg-surface border-b border-line pt-safe">
           <div className="h-[52px] modal-px-safe flex items-center justify-between gap-3">
             <h2
               id={titleId}
-              className="font-display text-xl sm:text-2xl font-semibold text-[#F4F6F9] tracking-tight leading-none truncate"
+              className="font-display text-xl sm:text-2xl font-semibold text-ink tracking-tight leading-none truncate"
             >
               {title}
             </h2>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрыть"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[#A6B0BF] hover:text-[#F4F6F9] hover:bg-white/[0.05] transition-colors cursor-pointer -mr-2 shrink-0"
+              aria-label={t('common.close')}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-hover transition-colors cursor-pointer -mr-2 shrink-0"
             >
               <X className="w-5 h-5" />
             </button>

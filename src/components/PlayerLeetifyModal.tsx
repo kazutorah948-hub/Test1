@@ -24,6 +24,7 @@ import {
   getLeetifyRatingColorClass,
   getPremierColorClass,
 } from '../lib/leetifyFormat';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { ModalSheet } from './ModalSheet';
 import {
   LeetifyRatingTrendChart,
@@ -51,6 +52,7 @@ export function PlayerLeetifyModal({
   onToast,
   onClose,
 }: PlayerLeetifyModalProps) {
+  const { t, lang } = usePreferences();
   const [data, setData] = useState<LeetifyPlayerDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -74,25 +76,31 @@ export function PlayerLeetifyModal({
         onLoadedRef.current?.(res.player);
         if (force) {
           if (res.player.cached && res.player.cooldownRemainingSec > 0 && !res.player.stale) {
+            const sec = res.player.cooldownRemainingSec;
             onToastRef.current(
-              `Данные из кеша. Повторное обновление через ${res.player.cooldownRemainingSec} сек.`
+              lang === 'en'
+                ? `Cached data. Retry in ${sec}s.`
+                : lang === 'de'
+                  ? `Zwischengespeichert. Neu laden in ${sec}s.`
+                  : lang === 'uk'
+                    ? `Дані з кешу. Повторне оновлення через ${sec} сек.`
+                    : `Данные из кеша. Повторное обновление через ${sec} сек.`
             );
           } else if (res.player.status === 'ok') {
-            onToastRef.current('Статистика Leetify обновлена');
+            onToastRef.current(t('app.toast.leetifySynced'));
           } else if (res.player.error) {
             onToastRef.current(res.player.error);
           }
         }
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'Не удалось загрузить статистику Leetify';
+        const msg = err instanceof Error ? err.message : t('leetify.noData');
         setFetchError(msg);
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [teamId, member.id]
+    [teamId, member.id, lang, t]
   );
 
   useEffect(() => {
@@ -104,12 +112,18 @@ export function PlayerLeetifyModal({
     try {
       await navigator.clipboard.writeText(member.steamId64);
       setCopied(true);
-      onToast('SteamID64 скопирован');
+      onToast(t('app.toast.copied'));
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      onToast('Не удалось скопировать');
+      onToast(t('app.toast.saveError'));
     }
   };
+
+  const reactionLabel =
+    lang === 'en' ? 'Reaction' : lang === 'de' ? 'Reaktion' : lang === 'uk' ? 'Реакція' : 'Реакция';
+  const totalMatchesLabel =
+    lang === 'en' ? 'Total matches' : lang === 'de' ? 'Matches gesamt' : lang === 'uk' ? 'Усього матчів' : 'Матчей всего';
+  const msUnit = lang === 'en' || lang === 'de' ? 'ms' : 'мс';
 
   return (
     <ModalSheet
@@ -120,23 +134,17 @@ export function PlayerLeetifyModal({
     >
       <div className="space-y-5">
         {/* Player Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-line">
           <div className="flex items-center gap-3 min-w-0">
-            <PlayerAvatar
-              nick={member.nick}
-              sizeClass="w-12 h-12"
-              textClass="text-base"
-            />
+            <PlayerAvatar nick={member.nick} sizeClass="w-12 h-12" textClass="text-base" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-display text-xl font-bold text-[#F4F6F9] leading-none">
+                <p className="font-display text-xl font-bold text-ink leading-none">
                   {member.nick}
                 </p>
-                <span className="text-xs text-[#A6B0BF]">{member.gameRole}</span>
+                <span className="text-xs text-ink-muted">{member.gameRole}</span>
                 {data?.leetifyName && data.leetifyName !== member.nick && (
-                  <span className="text-[11px] text-[#747F91]">
-                    Leetify: {data.leetifyName}
-                  </span>
+                  <span className="text-[11px] text-ink-subtle">Leetify: {data.leetifyName}</span>
                 )}
               </div>
               {member.steamId64 ? (
@@ -144,10 +152,10 @@ export function PlayerLeetifyModal({
                   <button
                     type="button"
                     onClick={handleCopySteam}
-                    className="inline-flex items-center gap-1 text-[11px] font-mono-tabular text-[#A6B0BF] hover:text-[#F4F6F9] cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] font-mono-tabular text-ink-muted hover:text-ink cursor-pointer"
                   >
                     {copied ? (
-                      <Check className="w-3 h-3 text-[#4ADE80]" />
+                      <Check className="w-3 h-3 text-emerald-600 dark:text-[#4ADE80]" />
                     ) : (
                       <Copy className="w-3 h-3" />
                     )}
@@ -164,20 +172,16 @@ export function PlayerLeetifyModal({
                   </a>
                 </div>
               ) : (
-                <p className="text-xs text-[#747F91] mt-1">SteamID64 не привязан</p>
+                <p className="text-xs text-ink-subtle mt-1">{t('team.steamNotLinked')}</p>
               )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {canEditSteamId && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onEditSteamId(member)}
-              >
+              <Button variant="secondary" size="sm" onClick={() => onEditSteamId(member)}>
                 <Link2 className="w-3.5 h-3.5" />
-                {member.steamId64 ? 'SteamID64' : 'Привязать SteamID64'}
+                {member.steamId64 ? 'SteamID64' : t('team.linkSteam')}
               </Button>
             )}
             {member.steamId64 && (
@@ -187,10 +191,8 @@ export function PlayerLeetifyModal({
                 disabled={loading || refreshing}
                 onClick={() => loadPlayer(true)}
               >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`}
-                />
-                {refreshing ? 'Обновление...' : 'Обновить'}
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                {refreshing ? t('common.updating') : t('common.refresh')}
               </Button>
             )}
           </div>
@@ -201,51 +203,46 @@ export function PlayerLeetifyModal({
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {Array.from({ length: 8 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-20 rounded-xl skeleton-shimmer border border-white/[0.06]"
-                />
+                <div key={i} className="h-20 rounded-xl skeleton-shimmer border border-line" />
               ))}
             </div>
-            <div className="h-44 rounded-xl skeleton-shimmer border border-white/[0.06]" />
+            <div className="h-44 rounded-xl skeleton-shimmer border border-line" />
           </div>
         )}
 
         {/* Request error */}
         {!loading && fetchError && (
-          <div className="rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-4 flex items-start gap-3">
-            <AlertTriangle className="w-4 h-4 text-[#FCA5A5] shrink-0 mt-0.5" />
-            <p className="text-xs text-[#FCA5A5] leading-relaxed">{fetchError}</p>
+          <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-4 flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-red-600 dark:text-[#FCA5A5] shrink-0 mt-0.5" />
+            <p className="text-xs text-red-600 dark:text-[#FCA5A5] leading-relaxed">{fetchError}</p>
           </div>
         )}
 
-        {/* Unlinked / Unconfigured / Private / Not found / Rate limited states */}
+        {/* Non-OK states */}
         {!loading && !fetchError && data && data.status !== 'ok' && (
-          <div className="rounded-2xl bg-[#171A21] border border-white/[0.08] p-6 text-center space-y-3">
+          <div className="rounded-2xl bg-surface-elevated border border-line p-6 text-center space-y-3">
             {data.status === 'private' ? (
-              <Lock className="w-7 h-7 text-[#F59E0B] mx-auto" />
+              <Lock className="w-7 h-7 text-amber-500 mx-auto" />
             ) : data.status === 'unlinked' ? (
               <Link2 className="w-7 h-7 brand-text mx-auto" />
             ) : (
-              <AlertTriangle className="w-7 h-7 text-[#FCA5A5] mx-auto" />
+              <AlertTriangle className="w-7 h-7 text-red-500 dark:text-[#FCA5A5] mx-auto" />
             )}
-            <p className="font-display text-lg font-semibold text-[#F4F6F9]">
-              {data.status === 'unlinked' && 'Привяжите SteamID64'}
-              {data.status === 'unconfigured' && 'Ключ Leetify API не настроен'}
-              {data.status === 'not_found' && 'Профиль не найден в Leetify'}
-              {data.status === 'private' && 'Профиль скрыт настройками приватности'}
-              {data.status === 'rate_limited' && 'Достигнут лимит запросов Leetify'}
-              {data.status === 'error' && 'Не удалось получить статистику'}
+            <p className="font-display text-lg font-semibold text-ink">
+              {data.status === 'unlinked' && t('team.linkSteam')}
+              {data.status === 'unconfigured' && 'LEETIFY_API_KEY'}
+              {data.status === 'not_found' && t('leetify.noData')}
+              {data.status === 'private' && t('leetify.privateProfile')}
+              {data.status === 'rate_limited' && 'Leetify API Rate Limit'}
+              {data.status === 'error' && t('leetify.noData')}
             </p>
             {data.error && (
-              <p className="text-xs text-[#A6B0BF] max-w-md mx-auto leading-relaxed">
-                {data.error}
-              </p>
+              <p className="text-xs text-ink-muted max-w-md mx-auto leading-relaxed">{data.error}</p>
             )}
             {data.status === 'unlinked' && canEditSteamId && (
               <div className="pt-1">
                 <Button variant="primary" size="md" onClick={() => onEditSteamId(member)}>
-                  Привязать SteamID64
+                  {t('team.linkSteam')}
                 </Button>
               </div>
             )}
@@ -256,15 +253,15 @@ export function PlayerLeetifyModal({
         {!loading && !fetchError && data && data.status === 'ok' && (
           <div className="space-y-5">
             {data.error && (
-              <div className="rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-4 py-2.5 text-xs text-[#FCD34D]">
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-[#FCD34D]">
                 {data.error}
               </div>
             )}
 
             {/* 8 Core KPI Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] text-[#A6B0BF]">Premier Rating</p>
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] text-ink-muted">Premier Rating</p>
                 <p
                   className={`font-mono-tabular text-xl sm:text-2xl font-bold mt-1 leading-none ${getPremierColorClass(
                     data.premier
@@ -274,8 +271,8 @@ export function PlayerLeetifyModal({
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] text-[#A6B0BF]">Leetify Rating</p>
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] text-ink-muted">Leetify Rating</p>
                 <p
                   className={`font-mono-tabular text-xl sm:text-2xl font-bold mt-1 leading-none ${getLeetifyRatingColorClass(
                     data.leetifyRating
@@ -285,44 +282,44 @@ export function PlayerLeetifyModal({
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] text-[#A6B0BF]">K/D</p>
-                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-[#F4F6F9] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] text-ink-muted">K/D</p>
+                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-ink mt-1 leading-none">
                   {formatDecimal(data.kd, 2)}
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] text-[#A6B0BF]">ADR</p>
-                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-[#F4F6F9] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] text-ink-muted">ADR</p>
+                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-ink mt-1 leading-none">
                   {formatDecimal(data.adr, 1)}
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] text-[#A6B0BF]">Aim</p>
-                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-[#F4F6F9] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] text-ink-muted">Aim</p>
+                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-ink mt-1 leading-none">
                   {formatDecimal(data.aim, 1)}
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] text-[#A6B0BF]">Positioning</p>
-                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-[#F4F6F9] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] text-ink-muted">Positioning</p>
+                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-ink mt-1 leading-none">
                   {formatDecimal(data.positioning, 1)}
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] text-[#A6B0BF]">Utility</p>
-                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-[#F4F6F9] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] text-ink-muted">Utility</p>
+                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-ink mt-1 leading-none">
                   {formatDecimal(data.utility, 1)}
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] text-[#A6B0BF]">Win Rate</p>
-                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-[#F4F6F9] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] text-ink-muted">Win Rate</p>
+                <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-ink mt-1 leading-none">
                   {formatPercent(data.winrate, 1)}
                 </p>
               </div>
@@ -330,8 +327,8 @@ export function PlayerLeetifyModal({
 
             {/* Extra real profile indicators */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
-              <div className="rounded-lg bg-[#0D0F13]/80 border border-white/[0.05] px-3 py-2">
-                <p className="text-[10px] text-[#747F91]">CT Leetify</p>
+              <div className="rounded-lg bg-inset border border-line px-3 py-2">
+                <p className="text-[10px] text-ink-subtle">CT Leetify</p>
                 <p
                   className={`font-mono-tabular text-xs font-semibold mt-0.5 ${getLeetifyRatingColorClass(
                     data.ctLeetify
@@ -340,8 +337,8 @@ export function PlayerLeetifyModal({
                   {formatLeetifyRating(data.ctLeetify)}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#0D0F13]/80 border border-white/[0.05] px-3 py-2">
-                <p className="text-[10px] text-[#747F91]">T Leetify</p>
+              <div className="rounded-lg bg-inset border border-line px-3 py-2">
+                <p className="text-[10px] text-ink-subtle">T Leetify</p>
                 <p
                   className={`font-mono-tabular text-xs font-semibold mt-0.5 ${getLeetifyRatingColorClass(
                     data.tLeetify
@@ -350,27 +347,27 @@ export function PlayerLeetifyModal({
                   {formatLeetifyRating(data.tLeetify)}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#0D0F13]/80 border border-white/[0.05] px-3 py-2">
-                <p className="text-[10px] text-[#747F91]">HS%</p>
-                <p className="font-mono-tabular text-xs font-semibold text-[#F4F6F9] mt-0.5">
+              <div className="rounded-lg bg-inset border border-line px-3 py-2">
+                <p className="text-[10px] text-ink-subtle">HS%</p>
+                <p className="font-mono-tabular text-xs font-semibold text-ink mt-0.5">
                   {formatPercent(data.hsPct, 1)}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#0D0F13]/80 border border-white/[0.05] px-3 py-2">
-                <p className="text-[10px] text-[#747F91]">Реакция</p>
-                <p className="font-mono-tabular text-xs font-semibold text-[#F4F6F9] mt-0.5">
-                  {data.reactionTimeMs !== null ? `${data.reactionTimeMs} мс` : '—'}
+              <div className="rounded-lg bg-inset border border-line px-3 py-2">
+                <p className="text-[10px] text-ink-subtle">{reactionLabel}</p>
+                <p className="font-mono-tabular text-xs font-semibold text-ink mt-0.5">
+                  {data.reactionTimeMs !== null ? `${data.reactionTimeMs} ${msUnit}` : '—'}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#0D0F13]/80 border border-white/[0.05] px-3 py-2">
-                <p className="text-[10px] text-[#747F91]">Preaim</p>
-                <p className="font-mono-tabular text-xs font-semibold text-[#F4F6F9] mt-0.5">
+              <div className="rounded-lg bg-inset border border-line px-3 py-2">
+                <p className="text-[10px] text-ink-subtle">Preaim</p>
+                <p className="font-mono-tabular text-xs font-semibold text-ink mt-0.5">
                   {data.preaim !== null ? `${data.preaim.toFixed(1)}°` : '—'}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#0D0F13]/80 border border-white/[0.05] px-3 py-2">
-                <p className="text-[10px] text-[#747F91]">Матчей всего</p>
-                <p className="font-mono-tabular text-xs font-semibold text-[#F4F6F9] mt-0.5">
+              <div className="rounded-lg bg-inset border border-line px-3 py-2">
+                <p className="text-[10px] text-ink-subtle">{totalMatchesLabel}</p>
+                <p className="font-mono-tabular text-xs font-semibold text-ink mt-0.5">
                   {data.totalMatches !== null ? data.totalMatches : '—'}
                 </p>
               </div>
@@ -389,126 +386,201 @@ export function PlayerLeetifyModal({
             />
 
             {/* Match History */}
-            <div className="rounded-xl bg-[#171A21] border border-white/[0.06] overflow-hidden">
-              <div className="px-4 py-3 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-[#F4F6F9]">
-                  История матчей ({data.matches.length})
+            <div className="rounded-xl bg-surface-elevated border border-line overflow-hidden">
+              <div className="px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-ink">
+                  {t('leetify.recentMatches')} ({data.matches.length})
                 </p>
-                <span className="text-[11px] font-mono-tabular text-[#A6B0BF]">
+                <span className="text-[11px] font-mono-tabular text-ink-muted">
                   W {data.recentWins} · L {data.recentLosses}
                   {data.recentDraws > 0 ? ` · D ${data.recentDraws}` : ''}
                 </span>
               </div>
 
               {data.matches.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[#A6B0BF]">
-                  В публичной истории Leetify пока нет доступных матчей.
+                <div className="p-6 text-center text-xs text-ink-muted">
+                  {t('leetify.noData')}
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[620px] text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-white/[0.06] bg-[#111318]/60 text-[10px] font-medium text-[#A6B0BF] uppercase tracking-wider">
-                        <th className="py-2.5 pl-4 pr-2">Карта</th>
-                        <th className="py-2.5 px-2">Счёт</th>
-                        <th className="py-2.5 px-2">Режим</th>
-                        <th className="py-2.5 px-2 text-right">Leetify</th>
-                        <th className="py-2.5 px-2 text-right">K / D / A</th>
-                        <th className="py-2.5 px-2 text-right">K/D</th>
-                        <th className="py-2.5 px-2 text-right">ADR</th>
-                        <th className="py-2.5 px-2 text-right">HS%</th>
-                        <th className="py-2.5 pl-2 pr-4 text-right">Дата</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.05]">
-                      {data.matches.map((m) => {
-                        const outcomeBadge =
-                          m.outcome === 'win'
-                            ? 'text-[#4ADE80]'
-                            : m.outcome === 'loss'
-                              ? 'text-[#FCA5A5]'
-                              : 'text-[#A6B0BF]';
-                        const outcomeLetter =
-                          m.outcome === 'win'
-                            ? 'W'
-                            : m.outcome === 'loss'
-                              ? 'L'
-                              : m.outcome === 'draw'
-                                ? 'D'
-                                : '—';
-                        return (
-                          <tr
-                            key={m.id}
-                            className="hover:bg-white/[0.025] transition-colors text-xs"
-                          >
-                            <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
-                              <a
-                                href={getLeetifyMatchUrl(m.id)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 font-semibold text-[#F4F6F9] hover:text-[var(--brand-accent)] transition-colors"
-                              >
-                                {formatMapName(m.mapName)}
-                                <ExternalLink className="w-3 h-3 text-[#747F91]" />
-                              </a>
-                            </td>
-                            <td className="py-2.5 px-2 font-mono-tabular whitespace-nowrap">
-                              <span className={`font-bold mr-1.5 ${outcomeBadge}`}>
-                                {outcomeLetter}
-                              </span>
-                              <span className="text-[#F4F6F9]">
+                <>
+                  {/* Mobile-first compact match cards (<sm) */}
+                  <ul className="sm:hidden divide-y divide-line">
+                    {data.matches.map((m) => {
+                      const outcomeBadge =
+                        m.outcome === 'win'
+                          ? 'text-emerald-600 dark:text-[#4ADE80]'
+                          : m.outcome === 'loss'
+                            ? 'text-red-600 dark:text-[#FCA5A5]'
+                            : 'text-ink-muted';
+                      const outcomeLetter =
+                        m.outcome === 'win'
+                          ? 'W'
+                          : m.outcome === 'loss'
+                            ? 'L'
+                            : m.outcome === 'draw'
+                              ? 'D'
+                              : '—';
+                      return (
+                        <li key={m.id} className="p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <a
+                              href={getLeetifyMatchUrl(m.id)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink hover:text-[var(--brand-accent)]"
+                            >
+                              {formatMapName(m.mapName)}
+                              <ExternalLink className="w-3 h-3 text-ink-subtle" />
+                            </a>
+                            <span className="font-mono-tabular text-sm">
+                              <span className={`font-bold mr-1.5 ${outcomeBadge}`}>{outcomeLetter}</span>
+                              <span className="font-semibold text-ink">
                                 {m.ourScore !== null && m.opponentScore !== null
                                   ? `${m.ourScore}:${m.opponentScore}`
                                   : '—'}
                               </span>
-                            </td>
-                            <td className="py-2.5 px-2 text-[11px] text-[#A6B0BF] whitespace-nowrap">
-                              {formatDataSource(m.dataSource)}
-                            </td>
-                            <td
-                              className={`py-2.5 px-2 text-right font-mono-tabular font-semibold whitespace-nowrap ${getLeetifyRatingColorClass(
-                                m.leetifyRating
-                              )}`}
-                            >
-                              {formatLeetifyRating(m.leetifyRating)}
-                            </td>
-                            <td className="py-2.5 px-2 text-right font-mono-tabular text-[#A6B0BF] whitespace-nowrap">
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-2 text-center bg-inset rounded-lg p-2 border border-line">
+                            <div>
+                              <p className="text-[10px] text-ink-subtle">Leetify</p>
+                              <p className={`font-mono-tabular text-xs font-bold ${getLeetifyRatingColorClass(m.leetifyRating)}`}>
+                                {formatLeetifyRating(m.leetifyRating)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] text-ink-subtle">K/D</p>
+                              <p className="font-mono-tabular text-xs font-semibold text-ink">
+                                {formatDecimal(m.kd, 2)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] text-ink-subtle">ADR</p>
+                              <p className="font-mono-tabular text-xs font-semibold text-ink">
+                                {formatDecimal(m.adr, 1)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] text-ink-subtle">HS%</p>
+                              <p className="font-mono-tabular text-xs text-ink-muted">
+                                {formatPercent(m.hsPct, 0)}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-ink-subtle font-mono-tabular">
+                            <span>{formatDataSource(m.dataSource)}</span>
+                            <span>
                               {m.kills !== null && m.deaths !== null
-                                ? `${m.kills}/${m.deaths}/${m.assists ?? 0}`
-                                : '—'}
-                            </td>
-                            <td className="py-2.5 px-2 text-right font-mono-tabular text-[#F4F6F9] whitespace-nowrap">
-                              {formatDecimal(m.kd, 2)}
-                            </td>
-                            <td className="py-2.5 px-2 text-right font-mono-tabular text-[#F4F6F9] whitespace-nowrap">
-                              {formatDecimal(m.adr, 1)}
-                            </td>
-                            <td className="py-2.5 px-2 text-right font-mono-tabular text-[#A6B0BF] whitespace-nowrap">
-                              {formatPercent(m.hsPct, 0)}
-                            </td>
-                            <td className="py-2.5 pl-2 pr-4 text-right font-mono-tabular text-[#747F91] whitespace-nowrap">
+                                ? `${m.kills}/${m.deaths}/${m.assists ?? 0} · `
+                                : ''}
                               {formatShortDate(m.finishedAt)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  {/* Desktop table (sm+) */}
+                  <div className="hidden sm:block overflow-x-auto">
+                    <table className="w-full min-w-[620px] text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-line bg-inset text-[10px] font-medium text-ink-muted uppercase tracking-wider">
+                          <th className="py-2.5 pl-4 pr-2">{t('matches.map')}</th>
+                          <th className="py-2.5 px-2">{t('leetify.result')}</th>
+                          <th className="py-2.5 px-2">Mode</th>
+                          <th className="py-2.5 px-2 text-right">{t('leetify.rating')}</th>
+                          <th className="py-2.5 px-2 text-right">K / D / A</th>
+                          <th className="py-2.5 px-2 text-right">{t('leetify.kd')}</th>
+                          <th className="py-2.5 px-2 text-right">{t('leetify.adr')}</th>
+                          <th className="py-2.5 px-2 text-right">HS%</th>
+                          <th className="py-2.5 pl-2 pr-4 text-right">{t('matches.date')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {data.matches.map((m) => {
+                          const outcomeBadge =
+                            m.outcome === 'win'
+                              ? 'text-emerald-600 dark:text-[#4ADE80]'
+                              : m.outcome === 'loss'
+                                ? 'text-red-600 dark:text-[#FCA5A5]'
+                                : 'text-ink-muted';
+                          const outcomeLetter =
+                            m.outcome === 'win'
+                              ? 'W'
+                              : m.outcome === 'loss'
+                                ? 'L'
+                                : m.outcome === 'draw'
+                                  ? 'D'
+                                  : '—';
+                          return (
+                            <tr
+                              key={m.id}
+                              className="hover:bg-hover transition-colors text-xs"
+                            >
+                              <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
+                                <a
+                                  href={getLeetifyMatchUrl(m.id)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 font-semibold text-ink hover:text-[var(--brand-accent)] transition-colors"
+                                >
+                                  {formatMapName(m.mapName)}
+                                  <ExternalLink className="w-3 h-3 text-ink-subtle" />
+                                </a>
+                              </td>
+                              <td className="py-2.5 px-2 font-mono-tabular whitespace-nowrap">
+                                <span className={`font-bold mr-1.5 ${outcomeBadge}`}>
+                                  {outcomeLetter}
+                                </span>
+                                <span className="text-ink">
+                                  {m.ourScore !== null && m.opponentScore !== null
+                                    ? `${m.ourScore}:${m.opponentScore}`
+                                    : '—'}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-2 text-[11px] text-ink-muted whitespace-nowrap">
+                                {formatDataSource(m.dataSource)}
+                              </td>
+                              <td
+                                className={`py-2.5 px-2 text-right font-mono-tabular font-semibold whitespace-nowrap ${getLeetifyRatingColorClass(
+                                  m.leetifyRating
+                                )}`}
+                              >
+                                {formatLeetifyRating(m.leetifyRating)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono-tabular text-ink-muted whitespace-nowrap">
+                                {m.kills !== null && m.deaths !== null
+                                  ? `${m.kills}/${m.deaths}/${m.assists ?? 0}`
+                                  : '—'}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono-tabular text-ink whitespace-nowrap">
+                                {formatDecimal(m.kd, 2)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono-tabular text-ink whitespace-nowrap">
+                                {formatDecimal(m.adr, 1)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono-tabular text-ink-muted whitespace-nowrap">
+                                {formatPercent(m.hsPct, 0)}
+                              </td>
+                              <td className="py-2.5 pl-2 pr-4 text-right font-mono-tabular text-ink-subtle whitespace-nowrap">
+                                {formatShortDate(m.finishedAt)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
 
             {/* Data attribution & freshness */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#747F91] pt-1">
-              <span>
-                Источник: Leetify Public CS API
-                {data.hasDetailedMatchStats
-                  ? ` · K/D, ADR и HS% рассчитаны по ${data.recentMatchesCount} матчам`
-                  : ' · Win Rate и рейтинги из профиля Leetify'}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-subtle pt-1">
+              <span>Leetify Public CS API</span>
               <span className="font-mono-tabular">
-                Обновлено: {formatDateTime(data.fetchedAt)}
-                {data.stale ? ' (кеш)' : data.cached ? ' (из кеша)' : ''}
+                {t('team.lastSync')}: {formatDateTime(data.fetchedAt)}
               </span>
             </div>
           </div>

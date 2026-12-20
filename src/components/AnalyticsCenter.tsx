@@ -12,6 +12,7 @@ import {
   formatPremierRating,
   getPremierColorClass,
 } from '../lib/leetifyFormat';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { LeetifyRatingTrendChart, MatchMetricBarChart } from './LeetifyCharts';
 import { PlayerAvatar, SurfaceCard } from './ui';
 
@@ -40,11 +41,120 @@ export function AnalyticsCenter({
   leetifyMap,
   leetifyConfigured,
 }: AnalyticsCenterProps) {
+  const { t, lang } = usePreferences();
   const [period, setPeriod] = useState<PeriodFilter>('all');
   const [source, setSource] = useState<SourceFilter>('all');
   const [compareMetric, setCompareMetric] = useState<CompareMetric>('leetifyRating');
 
-  // On-demand player form detail fetched strictly through existing server proxy
+  const copy = useMemo(() => {
+    if (lang === 'en') {
+      return {
+        allSources: 'All sources',
+        teamMatches: 'Team matches',
+        allTime: 'All time',
+        d90: '90d',
+        d30: '30d',
+        d14: '14d',
+        teamTrend: 'Team results trend',
+        teamTrendSub: (n: number) => `Win rate across completed team matches (${n})`,
+        notEnoughMatches: 'Not enough completed matches',
+        notEnoughMatchesSub: 'Record at least 2 match results in this period to build the win-rate chart.',
+        mapsNotPlayed: 'No maps played yet',
+        mapsNotPlayedSub: 'Add played maps when recording match results to see real win rates.',
+        formDynamics: 'Player form dynamics',
+        formDynamicsSub: 'Real player match history from Leetify Public CS API',
+        needApiKey: 'Leetify integration requires LEETIFY_API_KEY configured on the server.',
+        linkSteamHint: 'Link SteamID64 to roster members below to view their form charts.',
+        notEnoughLeetify: 'Selected player does not have enough public matches in this period.',
+        premierSub: 'Current values from Leetify profile',
+        noPremier: 'No Premier Rating data available. Make sure players linked SteamID64 and profiles are public.',
+        premierNote: 'Public Leetify API returns current Premier Rating without historical snapshots.',
+        compareTitle: 'Roster comparison',
+        compareSub: 'Only real loaded player metrics',
+        noCompare: 'No loaded Leetify profiles to compare yet.',
+      };
+    }
+    if (lang === 'uk') {
+      return {
+        allSources: 'Усі джерела',
+        teamMatches: 'Матчі команди',
+        allTime: 'Весь час',
+        d90: '90д',
+        d30: '30д',
+        d14: '14д',
+        teamTrend: 'Динаміка результатів команди',
+        teamTrendSub: (n: number) => `Вінрейт за завершеними матчами команди (${n})`,
+        notEnoughMatches: 'Недостатньо завершених матчів',
+        notEnoughMatchesSub: 'Запишіть мінімум 2 результати матчів за обраний період, щоб побудувати графік.',
+        mapsNotPlayed: 'Карти ще не зіграні',
+        mapsNotPlayedSub: 'Вказуйте зіграні карти в результатах матчів, щоб бачити реальний вінрейт.',
+        formDynamics: 'Динаміка ігрової форми',
+        formDynamicsSub: 'Реальна історія матчів гравця з Leetify Public CS API',
+        needApiKey: 'Інтеграція Leetify очікує змінну середовища LEETIFY_API_KEY на сервері.',
+        linkSteamHint: 'Привʼяжіть SteamID64 учасникам нижче, щоб бачити графіки форми.',
+        notEnoughLeetify: 'У вибраного гравця недостатньо відкритих матчів за обраний період.',
+        premierSub: 'Поточні значення з профілю Leetify',
+        noPremier: 'Немає даних Premier Rating. Переконайтеся, що гравці привʼязали SteamID64 і профілі відкриті.',
+        premierNote: 'Публічний API Leetify надає поточний Premier Rating без історичної кривої.',
+        compareTitle: 'Порівняння учасників команди',
+        compareSub: 'Лише реально завантажені показники гравців',
+        noCompare: 'Поки немає завантажених профілів Leetify для порівняння.',
+      };
+    }
+    if (lang === 'de') {
+      return {
+        allSources: 'Alle Quellen',
+        teamMatches: 'Team-Matches',
+        allTime: 'Gesamt',
+        d90: '90T',
+        d30: '30T',
+        d14: '14T',
+        teamTrend: 'Team-Ergebnistrend',
+        teamTrendSub: (n: number) => `Siegquote aus abgeschlossenen Team-Matches (${n})`,
+        notEnoughMatches: 'Zu wenige abgeschlossene Matches',
+        notEnoughMatchesSub: 'Erfasse mindestens 2 Ergebnisse im Zeitraum für den Trendverlauf.',
+        mapsNotPlayed: 'Noch keine Maps gespielt',
+        mapsNotPlayedSub: 'Gib gespielte Maps bei Match-Ergebnissen an, um echte Siegquoten zu sehen.',
+        formDynamics: 'Spielerform-Verlauf',
+        formDynamicsSub: 'Echte Match-Historie über die Leetify Public CS API',
+        needApiKey: 'Für Leetify wird LEETIFY_API_KEY auf dem Server benötigt.',
+        linkSteamHint: 'Verknüpfe SteamID64 mit Spielern unten, um Form-Charts zu sehen.',
+        notEnoughLeetify: 'Nicht genügend öffentliche Matches im gewählten Zeitraum.',
+        premierSub: 'Aktuelle Werte aus dem Leetify-Profil',
+        noPremier: 'Keine Premier-Rating-Daten verfügbar. Prüfe SteamID64 und öffentliche Profile.',
+        premierNote: 'Die öffentliche Leetify API liefert nur das aktuelle Premier-Rating ohne Verlauf.',
+        compareTitle: 'Teamvergleich',
+        compareSub: 'Nur real geladene Spielerwerte',
+        noCompare: 'Noch keine geladenen Leetify-Profile zum Vergleichen.',
+      };
+    }
+    return {
+      allSources: 'Все источники',
+      teamMatches: 'Матчи команды',
+      allTime: 'Всё время',
+      d90: '90д',
+      d30: '30д',
+      d14: '14д',
+      teamTrend: 'Динамика результатов команды',
+      teamTrendSub: (n: number) => `Винрейт по завершённым матчам команды (${n})`,
+      notEnoughMatches: 'Недостаточно завершённых матчей',
+      notEnoughMatchesSub: 'Запишите минимум 2 результата матчей за выбранный период, чтобы построить график винрейта команды.',
+      mapsNotPlayed: 'Карты ещё не сыграны',
+      mapsNotPlayedSub: 'Указывайте сыгранные карты в результатах матчей, чтобы видеть реальный процент побед.',
+      formDynamics: 'Динамика игровой формы',
+      formDynamicsSub: 'Реальная история матчей игрока из Leetify Public CS API',
+      needApiKey: 'Интеграция Leetify ожидает переменную окружения LEETIFY_API_KEY на сервере.',
+      linkSteamHint: 'Привяжите SteamID64 к участникам в таблице ниже, чтобы видеть графики их формы.',
+      notEnoughLeetify: 'У выбранного игрока недостаточно открытых матчей за выбранный период.',
+      premierSub: 'Текущие значения из профиля Leetify',
+      noPremier: 'Нет доступных данных Premier Rating. Убедитесь, что игроки привязали SteamID64 и их профили открыты.',
+      premierNote: 'Публичный API Leetify предоставляет текущий рейтинг Premier без исторического графика изменений.',
+      compareTitle: 'Сравнение участников команды',
+      compareSub: 'Только реально загруженные показатели игроков',
+      noCompare: 'Пока нет загруженных профилей Leetify для сравнения участников.',
+    };
+  }, [lang]);
+
   const linkedMembers = useMemo(
     () => team.members.filter((m) => Boolean(m.steamId64)),
     [team.members]
@@ -90,7 +200,6 @@ export function AnalyticsCenter({
     return Date.now() - days * 86_400_000;
   }, [period]);
 
-  // Real completed team matches filtered by period
   const completedMatches = useMemo(() => {
     return team.matches
       .filter((m) => m.status === 'completed')
@@ -102,7 +211,6 @@ export function AnalyticsCenter({
       .sort((a, b) => `${a.dateISO}T${a.time}`.localeCompare(`${b.dateISO}T${b.time}`));
   }, [team.matches, cutoffMs]);
 
-  // Cumulative team win-rate trajectory from real completed matches
   const teamTrajectory = useMemo(() => {
     let wins = 0;
     let total = 0;
@@ -130,7 +238,6 @@ export function AnalyticsCenter({
     });
   }, [completedMatches]);
 
-  // Per-map winrate strictly from completed matches' playedMaps
   const mapWinrates = useMemo(() => {
     const agg: Record<string, { name: string; wins: number; losses: number; played: number }> = {};
     for (const m of team.maps) {
@@ -156,7 +263,6 @@ export function AnalyticsCenter({
 
   const anyMapPlayed = mapWinrates.some((m) => m.played > 0);
 
-  // Filtered Leetify match list for player form chart
   const filteredFormMatches = useMemo(() => {
     const raw = formDetail?.matches ?? [];
     if (!cutoffMs) return raw;
@@ -167,7 +273,6 @@ export function AnalyticsCenter({
     });
   }, [formDetail, cutoffMs]);
 
-  // Premier ratings list (only linked players with real positive Premier rating)
   const premierPlayers = useMemo(() => {
     return team.members
       .map((member) => ({ member, stats: leetifyMap[member.id] }))
@@ -178,9 +283,8 @@ export function AnalyticsCenter({
       .sort((a, b) => (b.stats.premier ?? 0) - (a.stats.premier ?? 0));
   }, [team.members, leetifyMap]);
 
-  // Multi-player comparison values
   const comparisonRows = useMemo(() => {
-    const rows = team.members
+    return team.members
       .map((member) => {
         const stats = leetifyMap[member.id];
         if (!stats || stats.status !== 'ok') return null;
@@ -190,7 +294,6 @@ export function AnalyticsCenter({
       })
       .filter((x): x is { member: typeof team.members[number]; value: number } => Boolean(x))
       .sort((a, b) => b.value - a.value);
-    return rows;
   }, [team.members, leetifyMap, compareMetric]);
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -203,14 +306,14 @@ export function AnalyticsCenter({
       {/* Analytics Filters Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div
-          className="inline-flex items-center p-1 rounded-xl bg-[#111318] border border-white/[0.08] self-start overflow-x-auto max-w-full"
+          className="inline-flex items-center p-1 rounded-xl bg-surface border border-line self-start overflow-x-auto max-w-full"
           role="tablist"
-          aria-label="Источник аналитики"
+          aria-label={t('analytics.title')}
         >
           {(
             [
-              { id: 'all', label: 'Все источники' },
-              { id: 'team', label: 'Матчи команды' },
+              { id: 'all', label: copy.allSources },
+              { id: 'team', label: copy.teamMatches },
               { id: 'leetify', label: 'Leetify' },
             ] as const
           ).map((tab) => (
@@ -220,8 +323,8 @@ export function AnalyticsCenter({
               role="tab"
               aria-selected={source === tab.id}
               onClick={() => setSource(tab.id)}
-              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                source === tab.id ? 'brand-bg' : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                source === tab.id ? 'brand-bg' : 'text-ink-muted hover:text-ink'
               }`}
             >
               {tab.label}
@@ -230,16 +333,16 @@ export function AnalyticsCenter({
         </div>
 
         <div
-          className="inline-flex items-center p-1 rounded-xl bg-[#111318] border border-white/[0.08] self-start"
+          className="inline-flex items-center p-1 rounded-xl bg-surface border border-line self-start"
           role="tablist"
-          aria-label="Период анализа"
+          aria-label={copy.allTime}
         >
           {(
             [
-              { id: 'all', label: 'Всё время' },
-              { id: '90', label: '90д' },
-              { id: '30', label: '30д' },
-              { id: '14', label: '14д' },
+              { id: 'all', label: copy.allTime },
+              { id: '90', label: copy.d90 },
+              { id: '30', label: copy.d30 },
+              { id: '14', label: copy.d14 },
             ] as const
           ).map((p) => (
             <button
@@ -248,8 +351,8 @@ export function AnalyticsCenter({
               role="tab"
               aria-selected={period === p.id}
               onClick={() => setPeriod(p.id)}
-              className={`min-h-[32px] px-2.5 rounded-lg text-xs font-mono-tabular font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                period === p.id ? 'bg-[#1E222B] text-[#F4F6F9]' : 'text-[#838FA3] hover:text-[#F4F6F9]'
+              className={`min-h-[34px] px-2.5 rounded-lg text-xs font-mono-tabular font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                period === p.id ? 'bg-surface-raised text-ink' : 'text-ink-subtle hover:text-ink'
               }`}
             >
               {p.label}
@@ -261,16 +364,15 @@ export function AnalyticsCenter({
       {/* Team Results Trend + Map Winrates */}
       {showTeam && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          {/* Cumulative Team Results Chart */}
           <SurfaceCard className="lg:col-span-7 rounded-2xl p-5 sm:p-6 space-y-4 flex flex-col">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-display text-xl font-semibold text-[#F4F6F9] flex items-center gap-2">
+                <h3 className="font-display text-xl font-semibold text-ink flex items-center gap-2">
                   <TrendingUp className="w-4 h-4 brand-text" />
-                  Динамика результатов команды
+                  {copy.teamTrend}
                 </h3>
-                <p className="text-xs text-[#838FA3] mt-0.5">
-                  Винрейт по завершённым матчам команды ({completedMatches.length})
+                <p className="text-xs text-ink-subtle mt-0.5">
+                  {copy.teamTrendSub(completedMatches.length)}
                 </p>
               </div>
               {teamTrajectory.length > 0 && (() => {
@@ -278,8 +380,8 @@ export function AnalyticsCenter({
                   hoveredIdx !== null ? teamTrajectory[hoveredIdx] : teamTrajectory[teamTrajectory.length - 1];
                 return (
                   <div className="text-right font-mono-tabular">
-                    <p className="text-sm font-bold text-[#F4F6F9]">{pt.winrate}%</p>
-                    <p className="text-[11px] text-[#838FA3]">
+                    <p className="text-sm font-bold text-ink">{pt.winrate}%</p>
+                    <p className="text-[11px] text-ink-subtle">
                       vs {pt.label}
                       {pt.score ? ` · ${pt.score}` : ''}
                     </p>
@@ -289,12 +391,10 @@ export function AnalyticsCenter({
             </div>
 
             {teamTrajectory.length < 2 ? (
-              <div className="flex-1 min-h-[180px] rounded-xl bg-[#171A21] border border-white/[0.06] flex flex-col items-center justify-center text-center p-6 gap-2">
-                <BarChart3 className="w-6 h-6 text-[#6E7A8C]" />
-                <p className="text-sm font-medium text-[#F4F6F9]">Недостаточно завершённых матчей</p>
-                <p className="text-xs text-[#838FA3] max-w-xs">
-                  Запишите минимум 2 результата матчей за выбранный период, чтобы построить график винрейта команды.
-                </p>
+              <div className="flex-1 min-h-[180px] rounded-xl bg-surface-elevated border border-line flex flex-col items-center justify-center text-center p-6 gap-2">
+                <BarChart3 className="w-6 h-6 text-ink-subtle" />
+                <p className="text-sm font-medium text-ink">{copy.notEnoughMatches}</p>
+                <p className="text-xs text-ink-subtle max-w-xs">{copy.notEnoughMatchesSub}</p>
               </div>
             ) : (
               <div className="flex-1 w-full overflow-hidden">
@@ -319,7 +419,7 @@ export function AnalyticsCenter({
                       viewBox={`0 0 ${W} ${H}`}
                       className="w-full h-[180px] sm:h-[200px] block"
                       role="img"
-                      aria-label="График винрейта команды"
+                      aria-label={copy.teamTrend}
                       onMouseLeave={() => setHoveredIdx(null)}
                     >
                       <defs>
@@ -337,7 +437,7 @@ export function AnalyticsCenter({
                               y1={y}
                               x2={W - pR}
                               y2={y}
-                              stroke={tick === 50 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.06)'}
+                              stroke={tick === 50 ? 'var(--ui-line-strong)' : 'var(--ui-line)'}
                               strokeDasharray={tick === 50 ? '4 4' : undefined}
                               strokeWidth={1}
                             />
@@ -345,7 +445,8 @@ export function AnalyticsCenter({
                               x={pL - 6}
                               y={y + 3.5}
                               textAnchor="end"
-                              className="fill-[#838FA3] text-[10px]"
+                              fill="var(--ui-ink-subtle)"
+                              className="text-[10px]"
                               style={{ fontFamily: 'var(--font-mono)' }}
                             >
                               {tick}%
@@ -378,14 +479,34 @@ export function AnalyticsCenter({
                             onMouseEnter={() => setHoveredIdx(i)}
                             onClick={() => setHoveredIdx(i)}
                           >
-                            <circle cx={cx} cy={cy} r={hoveredIdx === i ? 5.5 : 3.5} fill={fill} stroke="#111318" strokeWidth={1.6} />
+                            <circle
+                              cx={cx}
+                              cy={cy}
+                              r={hoveredIdx === i ? 5.5 : 3.5}
+                              fill={fill}
+                              stroke="var(--ui-surface)"
+                              strokeWidth={1.6}
+                            />
                           </g>
                         );
                       })}
-                      <text x={pL} y={H - 8} className="fill-[#838FA3] text-[10px]" style={{ fontFamily: 'var(--font-mono)' }}>
+                      <text
+                        x={pL}
+                        y={H - 8}
+                        fill="var(--ui-ink-subtle)"
+                        className="text-[10px]"
+                        style={{ fontFamily: 'var(--font-mono)' }}
+                      >
                         {teamTrajectory[0].dateISO.slice(5)}
                       </text>
-                      <text x={W - pR} y={H - 8} textAnchor="end" className="fill-[#838FA3] text-[10px]" style={{ fontFamily: 'var(--font-mono)' }}>
+                      <text
+                        x={W - pR}
+                        y={H - 8}
+                        textAnchor="end"
+                        fill="var(--ui-ink-subtle)"
+                        className="text-[10px]"
+                        style={{ fontFamily: 'var(--font-mono)' }}
+                      >
                         {teamTrajectory[teamTrajectory.length - 1].dateISO.slice(5)}
                       </text>
                     </svg>
@@ -398,44 +519,42 @@ export function AnalyticsCenter({
           {/* Map Winrates */}
           <SurfaceCard className="lg:col-span-5 rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-xl font-semibold text-[#F4F6F9] flex items-center gap-2">
+              <h3 className="font-display text-xl font-semibold text-ink flex items-center gap-2">
                 <MapIcon className="w-4 h-4 brand-text" />
-                Винрейт по картам
+                {t('analytics.byMap')}
               </h3>
-              <span className="text-xs font-mono-tabular text-[#838FA3]">
-                {anyMapPlayed ? `${completedMatches.length} матчей` : 'Нет данных'}
+              <span className="text-xs font-mono-tabular text-ink-subtle">
+                {anyMapPlayed ? t('dash.matchesPlayed', { n: completedMatches.length }) : t('common.noData')}
               </span>
             </div>
 
             {!anyMapPlayed ? (
-              <div className="min-h-[180px] rounded-xl bg-[#171A21] border border-white/[0.06] flex flex-col items-center justify-center text-center p-6 gap-2">
-                <MapIcon className="w-6 h-6 text-[#6E7A8C]" />
-                <p className="text-sm font-medium text-[#F4F6F9]">Карты ещё не сыграны</p>
-                <p className="text-xs text-[#838FA3]">
-                  Указывайте сыгранные карты в результатах матчей, чтобы видеть реальный процент побед.
-                </p>
+              <div className="min-h-[180px] rounded-xl bg-surface-elevated border border-line flex flex-col items-center justify-center text-center p-6 gap-2">
+                <MapIcon className="w-6 h-6 text-ink-subtle" />
+                <p className="text-sm font-medium text-ink">{copy.mapsNotPlayed}</p>
+                <p className="text-xs text-ink-subtle">{copy.mapsNotPlayedSub}</p>
               </div>
             ) : (
               <ul className="space-y-3">
                 {mapWinrates.map((m) => (
                   <li key={m.id} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#F4F6F9]">{m.name}</span>
-                      <span className="font-mono-tabular text-[#B3BDCB]">
+                      <span className="font-medium text-ink">{m.name}</span>
+                      <span className="font-mono-tabular text-ink-muted">
                         {m.played > 0 ? (
                           <>
-                            <span className="text-[#4ADE80]">{m.wins}W</span>
+                            <span className="text-emerald-600 dark:text-[#4ADE80]">{m.wins}W</span>
                             {' / '}
-                            <span className="text-[#FCA5A5]">{m.losses}L</span>
+                            <span className="text-red-600 dark:text-[#FCA5A5]">{m.losses}L</span>
                             {' · '}
-                            <strong className="text-[#F4F6F9]">{m.winrate}%</strong>
+                            <strong className="text-ink">{m.winrate}%</strong>
                           </>
                         ) : (
-                          <span className="text-[#6E7A8C]">0 игр</span>
+                          <span className="text-ink-subtle">{t('maps.matchesCount', { n: 0 })}</span>
                         )}
                       </span>
                     </div>
-                    <div className="h-2 rounded-full bg-white/[0.07] overflow-hidden">
+                    <div className="h-2 rounded-full bg-hover overflow-hidden">
                       {m.winrate !== null && (
                         <div
                           style={{
@@ -465,20 +584,18 @@ export function AnalyticsCenter({
           <SurfaceCard className="lg:col-span-8 rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="font-display text-xl font-semibold text-[#F4F6F9] flex items-center gap-2">
+                <h3 className="font-display text-xl font-semibold text-ink flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 brand-text" />
-                  Динамика игровой формы
+                  {copy.formDynamics}
                 </h3>
-                <p className="text-xs text-[#838FA3] mt-0.5">
-                  Реальная история матчей игрока из Leetify Public CS API
-                </p>
+                <p className="text-xs text-ink-subtle mt-0.5">{copy.formDynamicsSub}</p>
               </div>
               {linkedMembers.length > 0 && (
                 <select
-                  aria-label="Выбор игрока для графика формы"
+                  aria-label={t('common.player')}
                   value={selectedFormMemberId}
                   onChange={(e) => setSelectedFormMemberId(e.target.value)}
-                  className="min-h-[38px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-xs font-medium text-[#F4F6F9] outline-none cursor-pointer"
+                  className="min-h-[40px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-xs font-medium text-ink outline-none cursor-pointer"
                 >
                   {linkedMembers.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -490,23 +607,23 @@ export function AnalyticsCenter({
             </div>
 
             {!leetifyConfigured ? (
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-6 text-center text-xs text-[#B3BDCB]">
-                Интеграция Leetify ожидает переменную окружения <span className="font-mono-tabular font-semibold">LEETIFY_API_KEY</span> на сервере.
+              <div className="rounded-xl bg-surface-elevated border border-line p-6 text-center text-xs text-ink-muted">
+                {copy.needApiKey}
               </div>
             ) : linkedMembers.length === 0 ? (
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-6 text-center text-xs text-[#B3BDCB]">
-                Привяжите SteamID64 к участникам в таблице ниже, чтобы видеть графики их формы.
+              <div className="rounded-xl bg-surface-elevated border border-line p-6 text-center text-xs text-ink-muted">
+                {copy.linkSteamHint}
               </div>
             ) : formLoading ? (
-              <div className="h-[190px] rounded-xl skeleton-shimmer border border-white/[0.05]" />
+              <div className="h-[190px] rounded-xl skeleton-shimmer border border-line" />
             ) : filteredFormMatches.length >= 2 ? (
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                 <LeetifyRatingTrendChart matches={filteredFormMatches} />
                 <MatchMetricBarChart matches={filteredFormMatches} />
               </div>
             ) : (
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-6 text-center text-xs text-[#B3BDCB]">
-                У выбранного игрока недостаточно открытых матчей за выбранный период.
+              <div className="rounded-xl bg-surface-elevated border border-line p-6 text-center text-xs text-ink-muted">
+                {copy.notEnoughLeetify}
               </div>
             )}
           </SurfaceCard>
@@ -514,18 +631,16 @@ export function AnalyticsCenter({
           {/* Premier Ratings Snapshot */}
           <SurfaceCard className="lg:col-span-4 rounded-2xl p-5 sm:p-6 space-y-4">
             <div>
-              <h3 className="font-display text-xl font-semibold text-[#F4F6F9] flex items-center gap-2">
+              <h3 className="font-display text-xl font-semibold text-ink flex items-center gap-2">
                 <Trophy className="w-4 h-4 brand-text" />
-                Рейтинг Premier
+                Premier Rating
               </h3>
-              <p className="text-xs text-[#838FA3] mt-0.5">
-                Текущие значения из профиля Leetify
-              </p>
+              <p className="text-xs text-ink-subtle mt-0.5">{copy.premierSub}</p>
             </div>
 
             {premierPlayers.length === 0 ? (
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-5 text-center text-xs text-[#B3BDCB] leading-relaxed">
-                Нет доступных данных Premier Rating. Убедитесь, что игроки привязали SteamID64 и их профили открыты.
+              <div className="rounded-xl bg-surface-elevated border border-line p-5 text-center text-xs text-ink-muted leading-relaxed">
+                {copy.noPremier}
               </div>
             ) : (
               <ul className="space-y-3">
@@ -536,7 +651,7 @@ export function AnalyticsCenter({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <PlayerAvatar nick={member.nick} sizeClass="w-6 h-6" textClass="text-[10px]" />
-                          <span className="text-xs font-semibold text-[#F4F6F9] truncate">
+                          <span className="text-xs font-semibold text-ink truncate">
                             {member.nick}
                           </span>
                         </div>
@@ -544,7 +659,7 @@ export function AnalyticsCenter({
                           {formatPremierRating(stats.premier)}
                         </span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-hover overflow-hidden">
                         <div
                           style={{
                             width: `${pct}%`,
@@ -559,8 +674,8 @@ export function AnalyticsCenter({
               </ul>
             )}
 
-            <p className="text-[11px] text-[#838FA3] leading-relaxed pt-2 border-t border-white/[0.06]">
-              Публичный API Leetify предоставляет текущий рейтинг Premier без исторического графика изменений — вымышленные точки не строятся.
+            <p className="text-[11px] text-ink-subtle leading-relaxed pt-2 border-t border-line">
+              {copy.premierNote}
             </p>
           </SurfaceCard>
         </div>
@@ -571,25 +686,23 @@ export function AnalyticsCenter({
         <SurfaceCard className="rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="font-display text-xl font-semibold text-[#F4F6F9] flex items-center gap-2">
+              <h3 className="font-display text-xl font-semibold text-ink flex items-center gap-2">
                 <Users className="w-4 h-4 brand-text" />
-                Сравнение участников команды
+                {copy.compareTitle}
               </h3>
-              <p className="text-xs text-[#838FA3] mt-0.5">
-                Только реально загруженные показатели игроков
-              </p>
+              <p className="text-xs text-ink-subtle mt-0.5">{copy.compareSub}</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#171A21] border border-white/[0.06]">
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-surface-elevated border border-line">
               {(Object.keys(COMPARE_LABELS) as CompareMetric[]).map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setCompareMetric(m)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     compareMetric === m
                       ? 'brand-bg'
-                      : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   {COMPARE_LABELS[m]}
@@ -599,9 +712,7 @@ export function AnalyticsCenter({
           </div>
 
           {comparisonRows.length === 0 ? (
-            <p className="text-xs text-[#838FA3] py-6 text-center">
-              Пока нет загруженных профилей Leetify для сравнения участников.
-            </p>
+            <p className="text-xs text-ink-subtle py-6 text-center">{copy.noCompare}</p>
           ) : (() => {
             const values = comparisonRows.map((r) => r.value);
             const maxAbs =
@@ -635,14 +746,14 @@ export function AnalyticsCenter({
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <PlayerAvatar nick={member.nick} sizeClass="w-7 h-7" textClass="text-[10px]" />
-                          <span className="font-semibold text-[#F4F6F9] truncate">{member.nick}</span>
-                          <span className="text-[11px] text-[#838FA3] hidden sm:inline">
+                          <span className="font-semibold text-ink truncate">{member.nick}</span>
+                          <span className="text-[11px] text-ink-subtle hidden sm:inline">
                             {member.gameRole}
                           </span>
                         </div>
-                        <span className="font-mono-tabular font-bold text-[#F4F6F9]">{display}</span>
+                        <span className="font-mono-tabular font-bold text-ink">{display}</span>
                       </div>
-                      <div className="h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                      <div className="h-2 rounded-full bg-hover overflow-hidden">
                         <div
                           style={{
                             width: `${pct}%`,

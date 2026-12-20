@@ -32,15 +32,32 @@ export const DEFAULT_NEUTRAL_PALETTE: TeamPalette = {
   isDefault: true,
 };
 
-export const PRESET_BRAND_COLORS: { label: string; hex: string }[] = [
-  { label: 'Лайм', hex: '#A3E635' },
-  { label: 'Янтарь', hex: '#F59E0B' },
-  { label: 'Коралл', hex: '#F97316' },
-  { label: 'Кобальт', hex: '#3B82F6' },
-  { label: 'Бирюза', hex: '#14B8A6' },
-  { label: 'Циан', hex: '#06B6D4' },
-  { label: 'Кармин', hex: '#F43F5E' },
-  { label: 'Платина', hex: '#DCE4EE' },
+export const DEFAULT_NEUTRAL_PALETTE_LIGHT: TeamPalette = {
+  accent: '#181D27',
+  secondary: '#475569',
+  hover: '#273041',
+  ink: '#FFFFFF',
+  soft: 'rgba(24, 29, 39, 0.06)',
+  softStrong: 'rgba(24, 29, 39, 0.12)',
+  border: 'rgba(24, 29, 39, 0.20)',
+  glow: 'rgba(51, 65, 85, 0.10)',
+  gradient: 'rgba(71, 85, 105, 0.06)',
+  isDefault: true,
+};
+
+export function getDefaultNeutralPalette(theme: 'light' | 'dark' = 'dark'): TeamPalette {
+  return theme === 'light' ? DEFAULT_NEUTRAL_PALETTE_LIGHT : DEFAULT_NEUTRAL_PALETTE;
+}
+
+export const PRESET_BRAND_COLORS: { label: string; key: string; hex: string }[] = [
+  { label: 'Лайм', key: 'color.lime', hex: '#A3E635' },
+  { label: 'Янтарь', key: 'color.amber', hex: '#F59E0B' },
+  { label: 'Коралл', key: 'color.coral', hex: '#F97316' },
+  { label: 'Кобальт', key: 'color.cobalt', hex: '#3B82F6' },
+  { label: 'Бирюза', key: 'color.teal', hex: '#14B8A6' },
+  { label: 'Циан', key: 'color.cyan', hex: '#06B6D4' },
+  { label: 'Кармин', key: 'color.crimson', hex: '#F43F5E' },
+  { label: 'Платина', key: 'color.platinum', hex: '#DCE4EE' },
 ];
 
 function clamp(val: number, min = 0, max = 255): number {
@@ -134,18 +151,35 @@ function contrastRatio(lumA: number, lumB: number): number {
   return (bright + 0.05) / (dark + 0.05);
 }
 
-function normalizeAccentForDarkUi(hex: string): [number, number, number] | null {
+function normalizeAccentForUi(
+  hex: string,
+  theme: 'light' | 'dark'
+): [number, number, number] | null {
   const rgb = hexToRgb(hex);
   if (!rgb) return null;
   let [h, s, l] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
 
-  // Keep saturation refined (avoid overly muddy or radioactive neon)
+  if (theme === 'light') {
+    // Low-saturation near-white (like Platinum) maps to crisp deep graphite on light surfaces
+    if (s <= 0.16 && l > 0.72) {
+      return [24, 29, 39];
+    }
+    if (s > 0.08) {
+      s = Math.min(0.88, Math.max(0.45, s));
+    } else {
+      s = 0.14;
+    }
+    // Keep high legibility against #FFFFFF / #F4F6F9 light surfaces
+    l = Math.min(0.44, Math.max(0.28, l * 0.72));
+    return hslToRgb(h, s, l);
+  }
+
+  // Dark graphite theme
   if (s > 0.08) {
     s = Math.min(0.86, Math.max(0.38, s));
   } else {
     s = 0.14;
   }
-  // Ensure clear contrast on #0A0B0E graphite surfaces
   l = Math.min(0.76, Math.max(0.52, l));
   return hslToRgb(h, s, l);
 }
@@ -153,19 +187,27 @@ function normalizeAccentForDarkUi(hex: string): [number, number, number] | null 
 export function buildPaletteFromHex(
   primaryHex: string,
   secondaryHex?: string | null,
-  gradientIntensity?: number | null
+  gradientIntensity?: number | null,
+  theme: 'light' | 'dark' = 'dark'
 ): TeamPalette {
-  const primaryRgb = normalizeAccentForDarkUi(primaryHex);
+  const primaryRgb = normalizeAccentForUi(primaryHex, theme);
   const intensity =
     typeof gradientIntensity === 'number' && Number.isFinite(gradientIntensity)
       ? Math.max(0, Math.min(100, gradientIntensity)) / 100
       : 0.55;
 
   if (!primaryRgb) {
+    const base = getDefaultNeutralPalette(theme);
     return {
-      ...DEFAULT_NEUTRAL_PALETTE,
-      glow: `rgba(140, 160, 184, ${(0.28 * intensity).toFixed(3)})`,
-      gradient: `rgba(140, 160, 184, ${(0.18 * intensity).toFixed(3)})`,
+      ...base,
+      glow:
+        theme === 'light'
+          ? `rgba(71, 85, 105, ${(0.14 * intensity).toFixed(3)})`
+          : `rgba(140, 160, 184, ${(0.28 * intensity).toFixed(3)})`,
+      gradient:
+        theme === 'light'
+          ? `rgba(71, 85, 105, ${(0.09 * intensity).toFixed(3)})`
+          : `rgba(140, 160, 184, ${(0.18 * intensity).toFixed(3)})`,
     };
   }
 
@@ -173,16 +215,23 @@ export function buildPaletteFromHex(
   const accent = rgbToHex(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
 
   let secondaryRgb: [number, number, number];
-  const parsedSec = secondaryHex ? normalizeAccentForDarkUi(secondaryHex) : null;
+  const parsedSec = secondaryHex ? normalizeAccentForUi(secondaryHex, theme) : null;
   if (parsedSec) {
     secondaryRgb = parsedSec;
   } else {
-    // Harmonious analogous secondary tint shifted subtly in hue
-    secondaryRgb = hslToRgb(ph + 26, Math.max(0.24, ps * 0.72), Math.max(0.46, pl - 0.08));
+    secondaryRgb = hslToRgb(
+      ph + 26,
+      Math.max(0.24, ps * 0.72),
+      theme === 'light' ? Math.max(0.28, pl - 0.04) : Math.max(0.46, pl - 0.08)
+    );
   }
   const secondary = rgbToHex(secondaryRgb[0], secondaryRgb[1], secondaryRgb[2]);
 
-  const hoverRgb = hslToRgb(ph, ps, Math.min(0.84, pl + 0.08));
+  const hoverRgb = hslToRgb(
+    ph,
+    ps,
+    theme === 'light' ? Math.max(0.22, pl - 0.06) : Math.min(0.84, pl + 0.08)
+  );
   const hover = rgbToHex(hoverRgb[0], hoverRgb[1], hoverRgb[2]);
 
   const lum = relativeLuminance(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
@@ -193,16 +242,22 @@ export function buildPaletteFromHex(
   const [r, g, b] = primaryRgb;
   const [sr, sg, sb] = secondaryRgb;
 
+  const softAlpha = theme === 'light' ? 0.1 : 0.11;
+  const softStrongAlpha = theme === 'light' ? 0.17 : 0.2;
+  const borderAlpha = theme === 'light' ? 0.28 : 0.32;
+  const glowScale = theme === 'light' ? 0.16 : 0.36;
+  const gradScale = theme === 'light' ? 0.11 : 0.24;
+
   return {
     accent,
     secondary,
     hover,
     ink,
-    soft: `rgba(${r}, ${g}, ${b}, 0.11)`,
-    softStrong: `rgba(${r}, ${g}, ${b}, 0.2)`,
-    border: `rgba(${r}, ${g}, ${b}, 0.32)`,
-    glow: `rgba(${r}, ${g}, ${b}, ${(0.36 * intensity).toFixed(3)})`,
-    gradient: `rgba(${sr}, ${sg}, ${sb}, ${(0.24 * intensity).toFixed(3)})`,
+    soft: `rgba(${r}, ${g}, ${b}, ${softAlpha})`,
+    softStrong: `rgba(${r}, ${g}, ${b}, ${softStrongAlpha})`,
+    border: `rgba(${r}, ${g}, ${b}, ${borderAlpha})`,
+    glow: `rgba(${r}, ${g}, ${b}, ${(glowScale * intensity).toFixed(3)})`,
+    gradient: `rgba(${sr}, ${sg}, ${sb}, ${(gradScale * intensity).toFixed(3)})`,
     isDefault: false,
   };
 }
@@ -315,19 +370,39 @@ export function applyPaletteToDocument(palette: TeamPalette): void {
 /**
  * Deterministic subtle avatar tint for players without photo URLs.
  */
-export function getInitialsAvatarStyle(seed: string): {
+export function getInitialsAvatarStyle(
+  seed: string,
+  theme?: 'light' | 'dark'
+): {
   bg: string;
   fg: string;
   border: string;
 } {
-  const palette = [
-    { bg: 'rgba(100,116,139,0.2)', fg: '#E2E8F0', border: 'rgba(148,163,184,0.28)' },
-    { bg: 'rgba(59,130,246,0.16)', fg: '#BFDBFE', border: 'rgba(59,130,246,0.28)' },
-    { bg: 'rgba(20,184,166,0.16)', fg: '#99F6E4', border: 'rgba(20,184,166,0.28)' },
-    { bg: 'rgba(245,158,11,0.15)', fg: '#FDE68A', border: 'rgba(245,158,11,0.26)' },
-    { bg: 'rgba(163,230,53,0.14)', fg: '#D9F99D', border: 'rgba(163,230,53,0.24)' },
-    { bg: 'rgba(244,63,94,0.15)', fg: '#FECDD3', border: 'rgba(244,63,94,0.26)' },
+  const resolved =
+    theme ??
+    (typeof document !== 'undefined' && !document.documentElement.classList.contains('dark')
+      ? 'light'
+      : 'dark');
+
+  const darkPalette = [
+    { bg: 'rgba(100,116,139,0.22)', fg: '#E2E8F0', border: 'rgba(148,163,184,0.28)' },
+    { bg: 'rgba(59,130,246,0.18)', fg: '#BFDBFE', border: 'rgba(59,130,246,0.30)' },
+    { bg: 'rgba(20,184,166,0.18)', fg: '#99F6E4', border: 'rgba(20,184,166,0.30)' },
+    { bg: 'rgba(245,158,11,0.16)', fg: '#FDE68A', border: 'rgba(245,158,11,0.28)' },
+    { bg: 'rgba(163,230,53,0.15)', fg: '#D9F99D', border: 'rgba(163,230,53,0.26)' },
+    { bg: 'rgba(244,63,94,0.16)', fg: '#FECDD3', border: 'rgba(244,63,94,0.28)' },
   ];
+
+  const lightPalette = [
+    { bg: 'rgba(71,85,105,0.12)', fg: '#1E293B', border: 'rgba(71,85,105,0.24)' },
+    { bg: 'rgba(37,99,235,0.11)', fg: '#1D4ED8', border: 'rgba(37,99,235,0.24)' },
+    { bg: 'rgba(13,148,136,0.11)', fg: '#0F766E', border: 'rgba(13,148,136,0.24)' },
+    { bg: 'rgba(217,119,6,0.12)', fg: '#B45309', border: 'rgba(217,119,6,0.24)' },
+    { bg: 'rgba(101,163,13,0.12)', fg: '#3F6212', border: 'rgba(101,163,13,0.24)' },
+    { bg: 'rgba(225,29,72,0.11)', fg: '#BE123C', border: 'rgba(225,29,72,0.24)' },
+  ];
+
+  const palette = resolved === 'light' ? lightPalette : darkPalette;
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;

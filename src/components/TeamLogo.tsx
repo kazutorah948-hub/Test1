@@ -33,11 +33,11 @@ export function TeamLogo({
   if (safeSrc && !imgFailed) {
     return (
       <div
-        className={`${sizeClass} ${roundedClass} overflow-hidden border border-white/10 bg-[#171A21] shrink-0 shadow-[0_6px_18px_rgba(0,0,0,0.32)]`}
+        className={`${sizeClass} ${roundedClass} overflow-hidden border border-line bg-surface-elevated shrink-0 shadow-[0_6px_18px_rgba(0,0,0,0.14)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.32)]`}
       >
         <img
           src={safeSrc}
-          alt={`Логотип ${name}`}
+          alt={name}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-cover"

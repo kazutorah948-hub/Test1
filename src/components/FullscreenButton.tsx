@@ -8,6 +8,7 @@ import {
   isTelegramMiniApp,
   requestTelegramFullscreen,
 } from '../lib/telegram';
+import { usePreferences } from '../contexts/PreferencesContext';
 
 interface FullscreenButtonProps {
   onError?: (msg: string) => void;
@@ -22,6 +23,7 @@ export function FullscreenButton({
   size = 'default',
   className = '',
 }: FullscreenButtonProps) {
+  const { t } = usePreferences();
   const [mode, setMode] = useState<FullscreenMode>('none');
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -48,8 +50,6 @@ export function FullscreenButton({
       };
     }
 
-    // Outside Telegram (or desktop Telegram where Bot API fullscreen is unavailable),
-    // use standard Browser Fullscreen API when supported by the host window.
     const doc = document as Document & {
       webkitFullscreenEnabled?: boolean;
       webkitFullscreenElement?: Element | null;
@@ -84,7 +84,7 @@ export function FullscreenButton({
       } else {
         const ok = requestTelegramFullscreen();
         if (!ok) {
-          onError?.('Полноэкранный режим не поддерживается этим клиентом Telegram');
+          onError?.(t('nav.fullscreenUnavailable'));
         }
       }
       return;
@@ -113,22 +113,24 @@ export function FullscreenButton({
         }
       }
     } catch {
-      onError?.('Браузер ограничил переход в полноэкранный режим (нажмите F11)');
+      onError?.(t('nav.fullscreenUnavailable'));
     }
   };
 
   const sizeClass =
     size === 'compact'
-      ? 'h-9 w-9 rounded-xl bg-white/[0.05] border border-white/10 hover:border-white/20'
-      : 'glass-nav h-12 w-12 rounded-2xl hover:border-white/20';
+      ? 'h-9 w-9 rounded-xl bg-surface-elevated border border-line hover:border-line-strong'
+      : 'glass-nav h-12 w-12 rounded-2xl hover:border-line-strong';
+
+  const label = isFullscreen ? t('nav.fullscreenExit') : t('nav.fullscreenEnter');
 
   return (
     <button
       type="button"
       onClick={toggleFullscreen}
-      aria-label={isFullscreen ? 'Выйти из полного экрана' : 'На весь экран'}
-      title={isFullscreen ? 'Выйти из полного экрана' : 'На весь экран'}
-      className={`flex items-center justify-center text-[#A6B0BF] hover:text-[#F4F6F9] transition-colors cursor-pointer shrink-0 ${sizeClass} ${className}`}
+      aria-label={label}
+      title={label}
+      className={`flex items-center justify-center text-ink-muted hover:text-ink transition-colors cursor-pointer shrink-0 ${sizeClass} ${className}`}
     >
       {isFullscreen ? (
         <Minimize2 className="w-4 h-4 brand-text" />

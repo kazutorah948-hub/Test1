@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   CalendarDays,
@@ -11,11 +11,13 @@ import {
   Users,
   Pencil,
   ExternalLink,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import {
-  TEAM_ROLE_LABELS,
   type TabId,
   type TeamDetail,
+  type TeamRole,
   type TeamSummary,
 } from '../types';
 import {
@@ -23,6 +25,7 @@ import {
   isTelegramMiniApp,
   openExternalAppUrl,
 } from '../lib/telegram';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { TeamLogo } from './TeamLogo';
 import { FullscreenButton } from './FullscreenButton';
 
@@ -31,14 +34,6 @@ interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
 }
-
-const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Главная', icon: LayoutDashboard },
-  { id: 'matches', label: 'Матчи', icon: CalendarDays },
-  { id: 'maps', label: 'Карты', icon: Map },
-  { id: 'demos', label: 'Демки', icon: Clapperboard },
-  { id: 'settings', label: 'Команда', icon: Settings },
-];
 
 interface FloatingNavProps {
   activeTeam: TeamDetail;
@@ -50,6 +45,7 @@ interface FloatingNavProps {
   onOpenCreateTeam: () => void;
   onOpenJoinTeam: () => void;
   onOpenProfile: () => void;
+  onOpenPreferences: () => void;
   onToast?: (msg: string) => void;
 }
 
@@ -63,9 +59,29 @@ export function FloatingNav({
   onOpenCreateTeam,
   onOpenJoinTeam,
   onOpenProfile,
+  onOpenPreferences,
   onToast,
 }: FloatingNavProps) {
+  const { t, lang, resolvedTheme } = usePreferences();
   const [switcherOpen, setSwitcherOpen] = useState(false);
+
+  const navItems: NavItem[] = useMemo(
+    () => [
+      { id: 'dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
+      { id: 'matches', label: t('nav.matches'), icon: CalendarDays },
+      { id: 'maps', label: t('nav.maps'), icon: Map },
+      { id: 'demos', label: t('nav.demos'), icon: Clapperboard },
+      { id: 'settings', label: t('nav.team'), icon: Settings },
+    ],
+    [t]
+  );
+
+  const roleLabel = (role: TeamRole) => {
+    if (role === 'manager') return t('role.manager');
+    if (role === 'coach') return t('role.coach');
+    if (role === 'captain') return t('role.captain');
+    return t('role.player');
+  };
 
   // Sliding active indicator for desktop floating nav
   const desktopListRef = useRef<HTMLDivElement | null>(null);
@@ -95,17 +111,17 @@ export function FloatingNav({
 
   useLayoutEffect(() => {
     measureDesktopIndicator();
-  }, [activeTab]);
+  }, [activeTab, lang]);
 
   useEffect(() => {
     const onResize = () => measureDesktopIndicator();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [activeTab]);
+  }, [activeTab, lang]);
 
   const activeIdx = Math.max(
     0,
-    NAV_ITEMS.findIndex((i) => i.id === activeTab)
+    navItems.findIndex((i) => i.id === activeTab)
   );
 
   const renderSwitcherDropdown = (alignClass = 'left-0') =>
@@ -117,41 +133,41 @@ export function FloatingNav({
         />
         <div
           role="menu"
-          className={`absolute ${alignClass} mt-2.5 w-64 rounded-2xl bg-[#111318]/96 backdrop-blur-xl border border-white/12 shadow-[0_20px_50px_rgba(0,0,0,0.65)] z-50 overflow-hidden sheet-panel`}
+          className={`absolute ${alignClass} mt-2.5 w-64 rounded-2xl bg-surface/96 backdrop-blur-xl border border-line-strong shadow-[0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.65)] z-50 overflow-hidden sheet-panel`}
         >
-          <div className="px-3.5 py-2.5 border-b border-white/[0.08] text-[11px] font-medium text-[#A6B0BF]">
-            Ваши команды ({teams.length})
+          <div className="px-3.5 py-2.5 border-b border-line text-[11px] font-medium text-ink-muted">
+            {t('nav.teams')} ({teams.length})
           </div>
-          <ul className="max-h-60 overflow-y-auto divide-y divide-white/[0.06]">
-            {teams.map((t) => {
-              const isCurrent = t.id === activeTeam.id;
+          <ul className="max-h-60 overflow-y-auto divide-y divide-line">
+            {teams.map((tm) => {
+              const isCurrent = tm.id === activeTeam.id;
               return (
-                <li key={t.id}>
+                <li key={tm.id}>
                   <button
                     type="button"
                     onClick={() => {
                       setSwitcherOpen(false);
-                      onSelectTeam(t.id);
+                      onSelectTeam(tm.id);
                     }}
                     className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
-                      isCurrent ? 'brand-soft-bg' : 'hover:bg-white/[0.04]'
+                      isCurrent ? 'brand-soft-bg' : 'hover:bg-hover'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <TeamLogo
-                        name={t.name}
-                        tag={t.tag}
-                        logoUrl={t.logoUrl}
+                        name={tm.name}
+                        tag={tm.tag}
+                        logoUrl={tm.logoUrl}
                         sizeClass="w-8 h-8"
                         textClass="text-xs"
                         roundedClass="rounded-lg"
                       />
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#F4F6F9] truncate">
-                          {t.name}
+                        <p className="text-sm font-semibold text-ink truncate">
+                          {tm.name}
                         </p>
-                        <p className="text-[11px] text-[#A6B0BF] truncate">
-                          {t.tag} · {TEAM_ROLE_LABELS[t.myRole]}
+                        <p className="text-[11px] text-ink-muted truncate">
+                          {tm.tag} · {roleLabel(tm.myRole)}
                         </p>
                       </div>
                     </div>
@@ -161,17 +177,17 @@ export function FloatingNav({
               );
             })}
           </ul>
-          <div className="p-2 border-t border-white/[0.08] space-y-1 bg-[#0D0F13]/80">
+          <div className="p-2 border-t border-line space-y-1 bg-inset">
             <button
               type="button"
               onClick={() => {
                 setSwitcherOpen(false);
                 onOpenCreateTeam();
               }}
-              className="w-full min-h-[38px] px-2.5 rounded-xl flex items-center gap-2 text-xs font-semibold brand-text hover:bg-white/[0.05] transition-colors cursor-pointer"
+              className="w-full min-h-[42px] px-2.5 rounded-xl flex items-center gap-2 text-xs font-semibold brand-text hover:bg-hover transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Создать команду
+              {t('nav.createTeam')}
             </button>
             <button
               type="button"
@@ -179,10 +195,10 @@ export function FloatingNav({
                 setSwitcherOpen(false);
                 onOpenJoinTeam();
               }}
-              className="w-full min-h-[38px] px-2.5 rounded-xl flex items-center gap-2 text-xs font-medium text-[#F4F6F9] hover:bg-white/[0.05] transition-colors cursor-pointer"
+              className="w-full min-h-[42px] px-2.5 rounded-xl flex items-center gap-2 text-xs font-medium text-ink hover:bg-hover transition-colors cursor-pointer"
             >
-              <Users className="w-3.5 h-3.5 text-[#A6B0BF]" />
-              Вступить по коду
+              <Users className="w-3.5 h-3.5 text-ink-muted" />
+              {t('nav.joinByCode')}
             </button>
           </div>
         </div>
@@ -195,22 +211,18 @@ export function FloatingNav({
     openExternalAppUrl(EXTERNAL_APP_URL);
   };
 
-  const renderOpenInBrowserButton = (compact = false) => {
+  const renderOpenInBrowserButton = () => {
     if (inTelegram) {
       return (
         <button
           type="button"
           onClick={handleOpenInBrowser}
-          title="Открыть в браузере"
-          aria-label="Открыть в браузере"
-          className={
-            compact
-              ? 'h-9 w-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-[#A6B0BF] hover:text-[#F4F6F9] transition-colors cursor-pointer shrink-0'
-              : 'glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] hover:border-white/20 transition-colors cursor-pointer whitespace-nowrap shrink-0'
-          }
+          title={t('nav.openBrowserTitle')}
+          aria-label={t('nav.openBrowserTitle')}
+          className="glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 text-xs font-medium text-ink-muted hover:text-ink hover:border-line-strong transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <ExternalLink className="w-4 h-4 shrink-0" />
-          {!compact && <span>Открыть в браузере</span>}
+          <span className="hidden xl:inline">{t('nav.openBrowser')}</span>
         </button>
       );
     }
@@ -220,23 +232,21 @@ export function FloatingNav({
         href={EXTERNAL_APP_URL}
         target="_blank"
         rel="noopener noreferrer"
-        title="Открыть в браузере"
-        aria-label="Открыть в браузере"
-        className={
-          compact
-            ? 'h-9 w-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-[#A6B0BF] hover:text-[#F4F6F9] transition-colors shrink-0'
-            : 'glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] hover:border-white/20 transition-colors whitespace-nowrap shrink-0'
-        }
+        title={t('nav.openBrowserTitle')}
+        aria-label={t('nav.openBrowserTitle')}
+        className="glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 text-xs font-medium text-ink-muted hover:text-ink hover:border-line-strong transition-colors whitespace-nowrap shrink-0"
       >
         <ExternalLink className="w-4 h-4 shrink-0" />
-        {!compact && <span className="hidden xl:inline">Открыть в браузере</span>}
+        <span className="hidden xl:inline">{t('nav.openBrowser')}</span>
       </a>
     );
   };
 
+  const ThemeIcon = resolvedTheme === 'dark' ? Moon : Sun;
+
   return (
     <>
-      {/* Desktop Floating Glass Bar (uses full available viewport width) */}
+      {/* Desktop Floating Glass Bar */}
       <header
         style={{ top: 'calc(0.75rem + var(--safe-top))' }}
         className="hidden lg:block fixed left-0 right-0 z-40 page-px-safe pointer-events-none"
@@ -249,7 +259,7 @@ export function FloatingNav({
               onClick={() => setSwitcherOpen((v) => !v)}
               aria-expanded={switcherOpen}
               aria-haspopup="menu"
-              className="glass-nav h-12 pl-2 pr-3 rounded-2xl flex items-center gap-2.5 hover:border-white/20 transition-colors cursor-pointer max-w-[230px]"
+              className="glass-nav h-12 pl-2 pr-3 rounded-2xl flex items-center gap-2.5 hover:border-line-strong transition-colors cursor-pointer max-w-[230px]"
             >
               <TeamLogo
                 name={activeTeam.name}
@@ -259,11 +269,11 @@ export function FloatingNav({
                 textClass="text-xs"
                 roundedClass="rounded-lg"
               />
-              <span className="font-display text-lg font-semibold text-[#F4F6F9] tracking-tight truncate">
+              <span className="font-display text-lg font-semibold text-ink tracking-tight truncate">
                 {activeTeam.name}
               </span>
               <ChevronDown
-                className={`w-4 h-4 text-[#A6B0BF] shrink-0 transition-transform duration-200 ${
+                className={`w-4 h-4 text-ink-muted shrink-0 transition-transform duration-200 ${
                   switcherOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -273,7 +283,7 @@ export function FloatingNav({
 
           {/* Center Floating Navigation with smooth sliding indicator */}
           <nav
-            aria-label="Основная навигация"
+            aria-label={t('nav.dashboard')}
             className="glass-nav h-12 p-1.5 rounded-2xl pointer-events-auto"
           >
             <div ref={desktopListRef} className="relative flex items-center h-full gap-0.5">
@@ -287,7 +297,7 @@ export function FloatingNav({
                   className="absolute top-0 bottom-0 left-0 rounded-xl brand-soft-bg brand-border border transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-none"
                 />
               )}
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -300,9 +310,7 @@ export function FloatingNav({
                     onClick={() => onTabChange(item.id)}
                     aria-current={active ? 'page' : undefined}
                     className={`relative z-10 h-full px-3.5 rounded-xl flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      active
-                        ? 'text-[#F4F6F9]'
-                        : 'text-[#A6B0BF] hover:text-[#F4F6F9]'
+                      active ? 'text-ink' : 'text-ink-muted hover:text-ink'
                     }`}
                   >
                     <Icon
@@ -316,28 +324,38 @@ export function FloatingNav({
             </div>
           </nav>
 
-          {/* Right Profile Trigger + Open in Browser + Fullscreen toggle */}
+          {/* Right controls: Preferences (Theme + Lang), Open in Browser, Profile, Fullscreen */}
           <div className="pointer-events-auto flex items-center gap-2 shrink-0">
-            {renderOpenInBrowserButton(false)}
+            <button
+              type="button"
+              onClick={onOpenPreferences}
+              aria-label={t('nav.preferences')}
+              title={t('nav.preferences')}
+              className="glass-nav h-12 px-3 rounded-2xl flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink hover:border-line-strong transition-colors cursor-pointer shrink-0"
+            >
+              <ThemeIcon className="w-4 h-4 brand-text shrink-0" />
+              <span className="font-mono-tabular uppercase text-[11px]">{lang}</span>
+            </button>
+            {renderOpenInBrowserButton()}
             <button
               type="button"
               onClick={onOpenProfile}
-              className="glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 hover:border-white/20 transition-colors cursor-pointer max-w-[180px]"
+              className="glass-nav h-12 px-3.5 rounded-2xl flex items-center gap-2 hover:border-line-strong transition-colors cursor-pointer max-w-[175px]"
             >
-              <span className="w-6 h-6 rounded-md bg-white/[0.08] border border-white/10 flex items-center justify-center font-display text-[11px] font-semibold text-[#F4F6F9] shrink-0">
+              <span className="w-6 h-6 rounded-md bg-surface-elevated border border-line flex items-center justify-center font-display text-[11px] font-semibold text-ink shrink-0">
                 {(activeNick || 'P').slice(0, 2).toUpperCase()}
               </span>
-              <span className="text-xs font-medium text-[#F4F6F9] truncate">
+              <span className="text-xs font-medium text-ink truncate">
                 {activeNick}
               </span>
-              <Pencil className="w-3 h-3 text-[#A6B0BF] shrink-0" />
+              <Pencil className="w-3 h-3 text-ink-muted shrink-0" />
             </button>
             <FullscreenButton onError={onToast} />
           </div>
         </div>
       </header>
 
-      {/* Mobile Floating Top Bar (respects Telegram safeAreaInset + contentSafeAreaInset) */}
+      {/* Mobile Floating Top Bar — compact & uncluttered */}
       <header className="lg:hidden fixed top-0 left-0 right-0 z-40 page-px-safe header-safe-top pointer-events-none">
         <div className="glass-nav h-12 px-2 rounded-2xl flex items-center justify-between gap-1.5 pointer-events-auto">
           <div className="relative min-w-0 flex-1">
@@ -346,7 +364,7 @@ export function FloatingNav({
               onClick={() => setSwitcherOpen((v) => !v)}
               aria-expanded={switcherOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-2 h-9 pl-1 pr-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer max-w-full"
+              className="flex items-center gap-2 h-10 pl-1 pr-2 rounded-xl hover:bg-hover transition-colors cursor-pointer max-w-full"
             >
               <TeamLogo
                 name={activeTeam.name}
@@ -356,11 +374,11 @@ export function FloatingNav({
                 textClass="text-[11px]"
                 roundedClass="rounded-lg"
               />
-              <span className="font-display text-lg font-semibold text-[#F4F6F9] leading-none truncate">
+              <span className="font-display text-lg font-semibold text-ink leading-none truncate">
                 {activeTeam.name}
               </span>
               <ChevronDown
-                className={`w-3.5 h-3.5 text-[#A6B0BF] shrink-0 transition-transform ${
+                className={`w-3.5 h-3.5 text-ink-muted shrink-0 transition-transform ${
                   switcherOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -369,12 +387,21 @@ export function FloatingNav({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <FullscreenButton size="compact" onError={onToast} />
-            {inTelegram && renderOpenInBrowserButton(true)}
+            <button
+              type="button"
+              onClick={onOpenPreferences}
+              aria-label={t('nav.preferences')}
+              className="h-9 px-2.5 rounded-xl bg-surface-elevated border border-line hover:border-line-strong flex items-center gap-1.5 text-xs font-semibold text-ink transition-colors cursor-pointer shrink-0"
+            >
+              <ThemeIcon className="w-3.5 h-3.5 brand-text shrink-0" />
+              <span className="font-mono-tabular uppercase text-[11px]">{lang}</span>
+            </button>
+            <FullscreenButton size="compact" onError={onToast} className="hidden sm:flex" />
             <button
               type="button"
               onClick={onOpenProfile}
-              className="h-9 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 flex items-center gap-1.5 text-xs font-medium text-[#F4F6F9] max-w-[96px] sm:max-w-[120px] shrink-0 cursor-pointer"
+              aria-label={t('nav.profile')}
+              className="h-9 px-2.5 rounded-xl bg-surface-elevated border border-line flex items-center gap-1.5 text-xs font-medium text-ink max-w-[96px] sm:max-w-[125px] shrink-0 cursor-pointer"
             >
               <span className="truncate">{activeNick}</span>
               <Pencil className="w-3 h-3 brand-text shrink-0" />
@@ -385,11 +412,11 @@ export function FloatingNav({
 
       {/* Mobile Floating Bottom Glass Navigation Dock */}
       <nav
-        aria-label="Навигация по разделам"
+        aria-label={t('nav.dashboard')}
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 page-px-safe dock-safe-bottom pointer-events-none"
       >
         <div className="glass-nav rounded-2xl p-1 pointer-events-auto relative">
-          <div className="relative grid grid-cols-5 h-[58px]">
+          <div className="relative grid grid-cols-5 h-[56px]">
             {/* Smooth sliding indicator */}
             <span
               aria-hidden="true"
@@ -402,7 +429,7 @@ export function FloatingNav({
               <span className="block w-full h-full rounded-xl brand-soft-bg border brand-border" />
             </span>
 
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
@@ -412,7 +439,7 @@ export function FloatingNav({
                   onClick={() => onTabChange(item.id)}
                   aria-current={active ? 'page' : undefined}
                   className={`relative z-10 flex flex-col items-center justify-center gap-1 min-h-[44px] rounded-xl transition-colors cursor-pointer ${
-                    active ? 'text-[#F4F6F9]' : 'text-[#A6B0BF]'
+                    active ? 'text-ink' : 'text-ink-muted'
                   }`}
                 >
                   <Icon

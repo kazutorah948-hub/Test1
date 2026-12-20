@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { Trophy, CalendarDays } from 'lucide-react';
-import { MATCH_TYPE_LABELS, type CS2MapId, type MapEntry, type MatchItem } from '../types';
+import type { CS2MapId, MapEntry, MatchItem, MatchType } from '../types';
 import { formatRussianDate } from '../lib/storage';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { ModalSheet } from './ModalSheet';
 
 interface OpponentProfileModalProps {
@@ -19,6 +20,16 @@ export function OpponentProfileModal({
   onSelectMatch,
   onClose,
 }: OpponentProfileModalProps) {
+  const { t } = usePreferences();
+
+  const matchTypeLabel = (type: MatchType) => {
+    if (type === 'official' || type === 'tournament') return t('matchType.official');
+    if (type === 'training') return t('matchType.individual');
+    if (type === 'demo_review') return t('matchType.demo_review');
+    if (type === 'meeting') return t('matchType.theory');
+    return t('matchType.pracc');
+  };
+
   const history = useMemo(() => {
     const key = opponentName.trim().toLowerCase();
     return matches
@@ -39,7 +50,7 @@ export function OpponentProfileModal({
 
   return (
     <ModalSheet
-      title={`Профиль соперника: ${opponentName}`}
+      title={`${t('opponent.title')}: ${opponentName}`}
       titleId="opponent-profile-title"
       maxWidthClass="sm:max-w-lg"
       onClose={onClose}
@@ -51,48 +62,52 @@ export function OpponentProfileModal({
               src={opponentLogo}
               alt={opponentName}
               referrerPolicy="no-referrer"
-              className="w-14 h-14 rounded-2xl object-cover border border-white/10 shrink-0"
+              className="w-14 h-14 rounded-2xl object-cover border border-line shrink-0"
             />
           ) : (
-            <div className="w-14 h-14 rounded-2xl bg-[#1E222B] border border-white/10 flex items-center justify-center font-display text-xl font-bold text-[#B3BDCB] shrink-0">
+            <div className="w-14 h-14 rounded-2xl bg-surface-raised border border-line flex items-center justify-center font-display text-xl font-bold text-ink-muted shrink-0">
               {opponentName.slice(0, 2).toUpperCase()}
             </div>
           )}
           <div className="min-w-0">
-            <p className="font-display text-2xl font-bold text-[#F4F6F9] truncate">
+            <p className="font-display text-2xl font-bold text-ink truncate">
               {opponentName}
             </p>
-            <p className="text-xs text-[#B3BDCB] font-mono-tabular">
-              Всего встреч: {history.length} · Завершено: {completed.length}
+            <p className="text-xs text-ink-muted font-mono-tabular">
+              {t('opponent.matchesAgainst')}: {history.length} · {t('matches.completed')}: {completed.length}
             </p>
           </div>
         </div>
 
         {/* Head-to-head real stats */}
         <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3 text-center">
-            <p className="text-[11px] text-[#838FA3]">Победы</p>
-            <p className="font-mono-tabular text-2xl font-bold text-[#4ADE80] mt-0.5">{wins}</p>
+          <div className="rounded-xl bg-surface-elevated border border-line p-3 text-center">
+            <p className="text-[11px] text-ink-subtle">{t('matches.resultWin')}</p>
+            <p className="font-mono-tabular text-2xl font-bold text-emerald-600 dark:text-[#4ADE80] mt-0.5">
+              {wins}
+            </p>
           </div>
-          <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3 text-center">
-            <p className="text-[11px] text-[#838FA3]">Поражения</p>
-            <p className="font-mono-tabular text-2xl font-bold text-[#FCA5A5] mt-0.5">{losses}</p>
+          <div className="rounded-xl bg-surface-elevated border border-line p-3 text-center">
+            <p className="text-[11px] text-ink-subtle">{t('matches.resultLoss')}</p>
+            <p className="font-mono-tabular text-2xl font-bold text-red-600 dark:text-[#FCA5A5] mt-0.5">
+              {losses}
+            </p>
           </div>
-          <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3 text-center">
-            <p className="text-[11px] text-[#838FA3]">Ничьи</p>
-            <p className="font-mono-tabular text-2xl font-bold text-[#B3BDCB] mt-0.5">{draws}</p>
+          <div className="rounded-xl bg-surface-elevated border border-line p-3 text-center">
+            <p className="text-[11px] text-ink-subtle">{t('matches.resultDraw')}</p>
+            <p className="font-mono-tabular text-2xl font-bold text-ink-muted mt-0.5">{draws}</p>
           </div>
         </div>
 
         {/* Matches history */}
         <div className="space-y-2.5">
-          <h3 className="text-xs font-semibold text-[#B3BDCB] flex items-center gap-1.5">
+          <h3 className="text-xs font-semibold text-ink-muted flex items-center gap-1.5">
             <Trophy className="w-3.5 h-3.5 brand-text" />
-            История встреч
+            {t('opponent.matchHistory')}
           </h3>
 
           {history.length === 0 ? (
-            <p className="text-xs text-[#838FA3]">История встреч с этим соперником пока пуста.</p>
+            <p className="text-xs text-ink-subtle">{t('opponent.noFinished')}</p>
           ) : (
             <ul className="space-y-2">
               {history.map((m) => (
@@ -103,13 +118,13 @@ export function OpponentProfileModal({
                       onSelectMatch(m.id);
                       onClose();
                     }}
-                    className="w-full text-left rounded-xl bg-[#171A21] hover:bg-[#1E222B] border border-white/[0.07] p-3 transition-colors cursor-pointer space-y-1.5"
+                    className="w-full text-left rounded-xl bg-surface-elevated hover:bg-surface-raised border border-line p-3 transition-colors cursor-pointer space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs text-[#B3BDCB] flex items-center gap-1.5 min-w-0">
-                        <CalendarDays className="w-3.5 h-3.5 text-[#838FA3] shrink-0" />
+                      <div className="text-xs text-ink-muted flex items-center gap-1.5 min-w-0">
+                        <CalendarDays className="w-3.5 h-3.5 text-ink-subtle shrink-0" />
                         <span className="truncate">
-                          {formatRussianDate(m.dateISO)}, {m.time} · {MATCH_TYPE_LABELS[m.type]}
+                          {formatRussianDate(m.dateISO)}, {m.time} · {matchTypeLabel(m.type)}
                         </span>
                       </div>
                       {m.status === 'completed' &&
@@ -118,17 +133,17 @@ export function OpponentProfileModal({
                         <span
                           className={`font-mono-tabular text-sm font-bold shrink-0 ${
                             m.result === 'win'
-                              ? 'text-[#4ADE80]'
+                              ? 'text-emerald-600 dark:text-[#4ADE80]'
                               : m.result === 'loss'
-                                ? 'text-[#FCA5A5]'
-                                : 'text-[#B3BDCB]'
+                                ? 'text-red-600 dark:text-[#FCA5A5]'
+                                : 'text-ink-muted'
                           }`}
                         >
                           {m.ourScore}:{m.opponentScore}
                         </span>
                       ) : (
                         <span className="text-[11px] brand-text font-medium shrink-0">
-                          Запланировано
+                          {t('matches.upcoming')}
                         </span>
                       )}
                     </div>
@@ -138,7 +153,7 @@ export function OpponentProfileModal({
                         {m.playedMaps.map((pm, idx) => (
                           <span
                             key={`${pm.mapId}-${idx}`}
-                            className="text-[11px] font-mono-tabular text-[#B3BDCB] bg-[#0D0F13] px-2 py-0.5 rounded-md border border-white/[0.06]"
+                            className="text-[11px] font-mono-tabular text-ink-muted bg-inset px-2 py-0.5 rounded-md border border-line"
                           >
                             {mapNameById[pm.mapId] ?? pm.mapId} {pm.ourScore}:{pm.opponentScore}
                           </span>

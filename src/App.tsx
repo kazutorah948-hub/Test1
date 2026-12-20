@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  TEAM_ROLE_LABELS,
   type AppConfig,
   type CS2MapId,
   type DemoNote,
@@ -18,8 +17,8 @@ import { api } from './lib/api';
 import {
   applyPaletteToDocument,
   buildPaletteFromHex,
-  DEFAULT_NEUTRAL_PALETTE,
   extractPaletteFromLogo,
+  getDefaultNeutralPalette,
 } from './lib/colorTheme';
 import {
   EXTERNAL_APP_URL,
@@ -32,7 +31,8 @@ import {
   isTelegramMiniApp,
   openExternalAppUrl,
 } from './lib/telegram';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Moon, Sun } from 'lucide-react';
+import { usePreferences } from './contexts/PreferencesContext';
 import { FloatingNav } from './components/FloatingNav';
 import { DashboardView } from './components/DashboardView';
 import { MatchesView } from './components/MatchesView';
@@ -41,6 +41,7 @@ import { DemosView } from './components/DemosView';
 import { TeamSettingsView, type SettingsSubTab } from './components/TeamSettingsView';
 import { OnboardingView } from './components/OnboardingView';
 import { ProfileModal } from './components/ProfileModal';
+import { PreferencesSheet } from './components/PreferencesSheet';
 import { FullscreenButton } from './components/FullscreenButton';
 import { Button, DashboardSkeleton } from './components/ui';
 
@@ -71,6 +72,8 @@ function readInitialInviteCode(): string {
 }
 
 export default function App() {
+  const { t, lang, resolvedTheme } = usePreferences();
+
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [teams, setTeams] = useState<TeamSummary[]>([]);
@@ -91,6 +94,7 @@ export default function App() {
   const [isAddMatchOpen, setIsAddMatchOpen] = useState(false);
   const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -100,12 +104,13 @@ export default function App() {
     }, 2800);
   }, []);
 
-  // Adaptive team brand palette engine (supports primary, secondary & gradient intensity)
+  // Adaptive team brand palette engine (supports light & dark themes, primary, secondary & gradient intensity)
   useEffect(() => {
     let cancelled = false;
+    const defaultNeutral = getDefaultNeutralPalette(resolvedTheme);
 
     if (!activeTeam) {
-      applyPaletteToDocument(DEFAULT_NEUTRAL_PALETTE);
+      applyPaletteToDocument(defaultNeutral);
       return;
     }
 
@@ -117,7 +122,7 @@ export default function App() {
 
     if (activeTeam.brandColor) {
       applyPaletteToDocument(
-        buildPaletteFromHex(activeTeam.brandColor, secondaryOverride, intensity)
+        buildPaletteFromHex(activeTeam.brandColor, secondaryOverride, intensity, resolvedTheme)
       );
       return;
     }
@@ -125,10 +130,10 @@ export default function App() {
     if (!activeTeam.logoUrl) {
       if (secondaryOverride) {
         applyPaletteToDocument(
-          buildPaletteFromHex('#DCE4EE', secondaryOverride, intensity)
+          buildPaletteFromHex('#DCE4EE', secondaryOverride, intensity, resolvedTheme)
         );
       } else {
-        applyPaletteToDocument(DEFAULT_NEUTRAL_PALETTE);
+        applyPaletteToDocument(defaultNeutral);
       }
       return;
     }
@@ -140,15 +145,16 @@ export default function App() {
           buildPaletteFromHex(
             extracted.primary,
             secondaryOverride ?? extracted.secondary,
-            intensity
+            intensity,
+            resolvedTheme
           )
         );
       } else if (secondaryOverride) {
         applyPaletteToDocument(
-          buildPaletteFromHex('#DCE4EE', secondaryOverride, intensity)
+          buildPaletteFromHex('#DCE4EE', secondaryOverride, intensity, resolvedTheme)
         );
       } else {
-        applyPaletteToDocument(DEFAULT_NEUTRAL_PALETTE);
+        applyPaletteToDocument(defaultNeutral);
       }
     });
 
@@ -161,6 +167,7 @@ export default function App() {
     activeTeam?.brandColorSecondary,
     activeTeam?.gradientIntensity,
     activeTeam?.logoUrl,
+    resolvedTheme,
   ]);
 
   const syncTeamState = useCallback(
@@ -192,7 +199,7 @@ export default function App() {
   useEffect(() => {
     const cleanupTg = initTelegramWebApp({
       onFullscreenFailed: () => {
-        showToast('Полноэкранный режим недоступен — открыто в развёрнутом виде');
+        showToast(t('nav.fullscreenUnavailable'));
       },
     });
     let cancelled = false;
@@ -211,9 +218,7 @@ export default function App() {
         } else if (runtimeConfig.previewModeAllowed) {
           authResult = await api.authPreview();
         } else {
-          setAuthError(
-            'Откройте приложение через Telegram Mini App для защищённого входа.'
-          );
+          setAuthError(t('app.sessionError'));
           setLoading(false);
           return;
         }
@@ -232,7 +237,7 @@ export default function App() {
           let preferredId = authResult.teams[0].id;
           try {
             const saved = window.localStorage.getItem(LAST_TEAM_KEY);
-            if (saved && authResult.teams.some((t) => t.id === saved)) {
+            if (saved && authResult.teams.some((tm) => tm.id === saved)) {
               preferredId = saved;
             }
           } catch {
@@ -242,11 +247,7 @@ export default function App() {
         }
       } catch (err) {
         if (!cancelled) {
-          setAuthError(
-            err instanceof Error
-              ? err.message
-              : 'Не удалось подключиться к серверу'
-          );
+          setAuthError(err instanceof Error ? err.message : t('app.sessionError'));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -270,7 +271,7 @@ export default function App() {
       setSettingsSubTab('profile');
       window.scrollTo({ top: 0, behavior: 'auto' });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Ошибка загрузки команды');
+      showToast(err instanceof Error ? err.message : t('app.sessionError'));
     }
   };
 
@@ -330,10 +331,19 @@ export default function App() {
   const managerMember =
     activeTeam?.members.find((m) => m.teamRole === 'manager') ?? myMember;
 
+  const roleLabel = (role: string) => {
+    if (role === 'manager') return t('role.manager');
+    if (role === 'coach') return t('role.coach');
+    if (role === 'captain') return t('role.captain');
+    return t('role.player');
+  };
+
+  const ThemeIcon = resolvedTheme === 'dark' ? Moon : Sun;
+
   // Loading state with clean bento skeleton
   if (loading) {
     return (
-      <div className="app-shell bg-[#0A0B0E] text-[#F4F6F9]">
+      <div className="app-shell bg-canvas text-ink">
         <DashboardSkeleton />
       </div>
     );
@@ -342,19 +352,19 @@ export default function App() {
   // Auth error state
   if (authError) {
     return (
-      <div className="app-shell bg-[#0A0B0E] text-[#F4F6F9] flex items-center justify-center p-6">
+      <div className="app-shell bg-canvas text-ink flex items-center justify-center p-6">
         <div className="max-w-sm w-full surface-card rounded-2xl p-6 space-y-4">
-          <h1 className="font-display text-2xl font-bold text-[#F4F6F9]">
-            Требуется вход
+          <h1 className="font-display text-2xl font-bold text-ink">
+            {t('app.sessionError')}
           </h1>
-          <p className="text-sm text-[#A6B0BF] leading-relaxed">{authError}</p>
+          <p className="text-sm text-ink-muted leading-relaxed">{authError}</p>
           <Button
             variant="primary"
             size="lg"
             onClick={() => window.location.reload()}
             className="w-full"
           >
-            Повторить
+            {t('app.retry')}
           </Button>
         </div>
       </div>
@@ -365,45 +375,55 @@ export default function App() {
   if (!activeTeam || onboardingOverlay) {
     const inTg = isTelegramMiniApp();
     return (
-      <div className="app-shell bg-[#0A0B0E] text-[#F4F6F9] flex flex-col">
+      <div className="app-shell bg-canvas text-ink flex flex-col">
         <header className="sticky top-0 z-30 page-px-safe header-safe-top">
-          <div className="w-full glass-nav h-12 px-4 rounded-2xl flex items-center justify-between gap-3">
-            <span className="font-display text-xl font-bold tracking-tight text-[#F4F6F9] truncate">
+          <div className="w-full glass-nav h-12 px-3 sm:px-4 rounded-2xl flex items-center justify-between gap-2.5">
+            <span className="font-display text-xl font-bold tracking-tight text-ink truncate">
               {activeTeam ? activeTeam.name : 'CS2 Team Tracker'}
             </span>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {activeTeam && (
                 <button
                   type="button"
                   onClick={() => setOnboardingOverlay(null)}
-                  className="text-xs font-semibold text-[#A6B0BF] hover:text-[#F4F6F9] cursor-pointer whitespace-nowrap"
+                  className="text-xs font-semibold text-ink-muted hover:text-ink cursor-pointer whitespace-nowrap px-2"
                 >
-                  К команде
+                  {t('common.back')}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setIsPreferencesOpen(true)}
+                aria-label={t('nav.preferences')}
+                title={t('nav.preferences')}
+                className="h-9 px-2.5 rounded-xl bg-surface-elevated border border-line hover:border-line-strong text-xs font-semibold text-ink inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <ThemeIcon className="w-3.5 h-3.5 brand-text shrink-0" />
+                <span className="font-mono-tabular uppercase text-[11px]">{lang}</span>
+              </button>
               {inTg ? (
                 <button
                   type="button"
                   onClick={() => openExternalAppUrl(EXTERNAL_APP_URL)}
-                  title="Открыть в браузере"
-                  className="h-9 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title={t('nav.openBrowserTitle')}
+                  className="h-9 px-2.5 rounded-xl bg-surface-elevated border border-line text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Открыть в браузере</span>
+                  <span className="hidden sm:inline">{t('nav.openBrowser')}</span>
                 </button>
               ) : (
                 <a
                   href={EXTERNAL_APP_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="Открыть в браузере"
-                  className="hidden sm:inline-flex h-9 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] items-center gap-1.5 whitespace-nowrap"
+                  title={t('nav.openBrowserTitle')}
+                  className="hidden sm:inline-flex h-9 px-2.5 rounded-xl bg-surface-elevated border border-line text-xs font-medium text-ink-muted hover:text-ink items-center gap-1.5 whitespace-nowrap"
                 >
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  <span>Открыть в браузере</span>
+                  <span>{t('nav.openBrowser')}</span>
                 </a>
               )}
-              <FullscreenButton size="compact" onError={showToast} />
+              <FullscreenButton size="compact" onError={showToast} className="hidden sm:flex" />
             </div>
           </div>
         </header>
@@ -419,31 +439,39 @@ export default function App() {
               setOnboardingOverlay(null);
               syncTeamState(team, nextTeams);
               setActiveTab('dashboard');
-              showToast(`Активная команда: ${team.name}`);
+              showToast(t('app.toast.teamCreated', { name: team.name }));
             }}
             onCancel={activeTeam ? () => setOnboardingOverlay(null) : undefined}
           />
         </main>
+
+        <PreferencesSheet
+          isOpen={isPreferencesOpen}
+          onClose={() => setIsPreferencesOpen(false)}
+          hasTeam={false}
+        />
       </div>
     );
   }
 
   return (
-    <div className="app-shell bg-[#0A0B0E] text-[#F4F6F9] flex flex-col">
-      {/* Optional custom team workspace background image (heavily scrimmed for readability) */}
+    <div className="app-shell bg-canvas text-ink flex flex-col">
+      {/* Optional custom team workspace background image (scrimmed per active theme) */}
       {activeTeam.backgroundUrl && (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           <img
             src={activeTeam.backgroundUrl}
             alt=""
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-center opacity-[0.16]"
+            className="w-full h-full object-cover object-center opacity-[0.14] dark:opacity-[0.16]"
           />
           <div
             className="absolute inset-0"
             style={{
               background:
-                'linear-gradient(180deg, rgba(10,11,14,0.72) 0%, rgba(10,11,14,0.88) 45%, rgba(10,11,14,0.96) 100%)',
+                resolvedTheme === 'dark'
+                  ? 'linear-gradient(180deg, rgba(10,11,14,0.72) 0%, rgba(10,11,14,0.88) 45%, rgba(10,11,14,0.96) 100%)'
+                  : 'linear-gradient(180deg, rgba(244,246,249,0.76) 0%, rgba(244,246,249,0.90) 45%, rgba(244,246,249,0.97) 100%)',
             }}
           />
         </div>
@@ -464,16 +492,17 @@ export default function App() {
         activeTeam={activeTeam}
         teams={teams}
         activeTab={activeTab}
-        activeNick={myMember?.nick ?? user?.firstName ?? 'Игрок'}
+        activeNick={myMember?.nick ?? user?.firstName ?? t('common.player')}
         onTabChange={handleTabChange}
         onSelectTeam={handleSelectTeam}
         onOpenCreateTeam={() => setOnboardingOverlay('create')}
         onOpenJoinTeam={() => setOnboardingOverlay('join')}
         onOpenProfile={() => setIsProfileOpen(true)}
+        onOpenPreferences={() => setIsPreferencesOpen(true)}
         onToast={showToast}
       />
 
-      {/* Main Content — full available viewport width with safe-area padding */}
+      {/* Main Content */}
       <main className="relative z-10 flex-1 w-full page-px-safe main-safe-pad">
         <div key={`${activeTeam.id}-${activeTab}`} className="view-enter">
           {activeTab === 'dashboard' && (
@@ -487,16 +516,16 @@ export default function App() {
                   const res = await api.setRsvp(activeTeam.id, matchId, playerId, status);
                   syncTeamState(res.team, res.teams);
                 } catch (err) {
-                  handleActionError(err, 'Не удалось сохранить ответ');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onSaveDashboardLayout={async (layout) => {
                 try {
                   const res = await api.saveDashboardLayout(activeTeam.id, layout);
                   syncTeamState(res.team);
-                  showToast('Макет штаба сохранён');
+                  showToast(t('app.toast.layoutSaved'));
                 } catch (err) {
-                  handleActionError(err, 'Не удалось сохранить макет');
+                  handleActionError(err, t('app.toast.saveError'));
                   throw err;
                 }
               }}
@@ -508,7 +537,7 @@ export default function App() {
                   });
                   syncTeamState(res.team);
                 } catch (err) {
-                  handleActionError(err, 'Не удалось обновить статус задачи');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onOpenMatchDetails={(matchId) => {
@@ -546,7 +575,7 @@ export default function App() {
               mainRoster={mainRoster}
               benchRoster={benchRoster}
               activePlayerId={activeTeam.myMemberId}
-              activePlayerDisplayName={myMember?.nick ?? user?.firstName ?? 'Игрок'}
+              activePlayerDisplayName={myMember?.nick ?? user?.firstName ?? t('common.player')}
               userMode={userMode}
               onChangeUserMode={(mode) => {
                 hapticSelect();
@@ -554,8 +583,8 @@ export default function App() {
               }}
               managerName={
                 managerMember
-                  ? `${managerMember.nick} (${TEAM_ROLE_LABELS[managerMember.teamRole]})`
-                  : 'Менеджер'
+                  ? `${managerMember.nick} (${roleLabel(managerMember.teamRole)})`
+                  : t('common.manager')
               }
               onOpenProfile={() => setIsProfileOpen(true)}
               onSetPlayerRsvp={async (matchId, playerId, status) => {
@@ -564,7 +593,7 @@ export default function App() {
                   const res = await api.setRsvp(activeTeam.id, matchId, playerId, status);
                   syncTeamState(res.team, res.teams);
                 } catch (err) {
-                  handleActionError(err, 'Не удалось сохранить ответ');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onCyclePlayerRsvp={async (matchId, playerId) => {
@@ -577,7 +606,7 @@ export default function App() {
                   const res = await api.setRsvp(activeTeam.id, matchId, playerId, nextStatus);
                   syncTeamState(res.team, res.teams);
                 } catch (err) {
-                  handleActionError(err, 'Вы можете менять только свой статус');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onAddMatch={async (data: Omit<MatchItem, 'id' | 'responses'>) => {
@@ -586,9 +615,9 @@ export default function App() {
                   const res = await api.addMatch(activeTeam.id, data);
                   syncTeamState(res.team, res.teams);
                   if (res.team.matches[0]) setSelectedMatchId(res.team.matches[0].id);
-                  showToast(`Добавлен матч: ${data.opponent}`);
+                  showToast(t('app.toast.matchCreated'));
                 } catch (err) {
-                  handleActionError(err, 'Не удалось добавить матч');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onUpdateMatch={async (matchId, data) => {
@@ -596,9 +625,9 @@ export default function App() {
                   hapticSuccess();
                   const res = await api.updateMatch(activeTeam.id, matchId, data);
                   syncTeamState(res.team, res.teams);
-                  showToast('Результат матча сохранён');
+                  showToast(t('app.toast.matchUpdated'));
                 } catch (err) {
-                  handleActionError(err, 'Не удалось обновить матч');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onDeleteMatch={async (matchId) => {
@@ -606,8 +635,9 @@ export default function App() {
                   hapticLight();
                   const res = await api.deleteMatch(activeTeam.id, matchId);
                   syncTeamState(res.team, res.teams);
+                  showToast(t('app.toast.matchDeleted'));
                 } catch (err) {
-                  handleActionError(err, 'Не удалось удалить матч');
+                  handleActionError(err, t('app.toast.deleteError'));
                 }
               }}
               onAddBenchPlayer={async (nick, role) => {
@@ -619,9 +649,9 @@ export default function App() {
                     squad: 'bench',
                   });
                   syncTeamState(res.team);
-                  showToast(`Добавлен запасной: ${nick}`);
+                  showToast(`${nick}`);
                 } catch (err) {
-                  handleActionError(err, 'Не удалось добавить запасного');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onRemoveBenchPlayer={async (playerId) => {
@@ -629,8 +659,9 @@ export default function App() {
                   hapticLight();
                   const res = await api.removeMember(activeTeam.id, playerId);
                   syncTeamState(res.team, res.teams);
+                  showToast(t('app.toast.memberRemoved'));
                 } catch (err) {
-                  handleActionError(err, 'Удалять игроков может только менеджер');
+                  handleActionError(err, t('app.toast.deleteError'));
                 }
               }}
               onSwapPlayers={async (mainPlayerId, benchPlayerId) => {
@@ -642,9 +673,9 @@ export default function App() {
                     benchPlayerId
                   );
                   syncTeamState(res.team);
-                  showToast('Замена выполнена');
+                  showToast(t('app.toast.teamSaved'));
                 } catch (err) {
-                  handleActionError(err, 'Не удалось выполнить замену');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               isAddModalOpen={isAddMatchOpen}
@@ -668,10 +699,7 @@ export default function App() {
                   });
                   syncTeamState(res.team);
                 } catch (err) {
-                  handleActionError(
-                    err,
-                    'Редактировать маппул могут менеджер, тренер или капитан'
-                  );
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onUpdateMapNote={async (mapId: CS2MapId, note: string) => {
@@ -679,9 +707,9 @@ export default function App() {
                 try {
                   const res = await api.updateMap(activeTeam.id, mapId, { note });
                   syncTeamState(res.team);
-                  showToast('Тактическая заметка сохранена');
+                  showToast(t('app.toast.mapUpdated'));
                 } catch (err) {
-                  handleActionError(err, 'Не удалось сохранить заметку по карте');
+                  handleActionError(err, t('app.toast.saveError'));
                   throw err;
                 }
               }}
@@ -690,9 +718,9 @@ export default function App() {
                 try {
                   const res = await api.resetMaps(activeTeam.id);
                   syncTeamState(res.team);
-                  showToast('Статусы карт сброшены');
+                  showToast(t('app.toast.mapUpdated'));
                 } catch (err) {
-                  handleActionError(err, 'Недостаточно прав для сброса');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
             />
@@ -712,9 +740,9 @@ export default function App() {
                     ? await api.updateDemo(activeTeam.id, existingId, payload)
                     : await api.addDemo(activeTeam.id, payload);
                   syncTeamState(res.team);
-                  showToast(existingId ? 'Заметка обновлена' : 'Заметка сохранена');
+                  showToast(t('app.toast.demoAdded'));
                 } catch (err) {
-                  handleActionError(err, 'Не удалось сохранить заметку');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onTogglePin={async (demo) => {
@@ -725,7 +753,7 @@ export default function App() {
                   });
                   syncTeamState(res.team);
                 } catch (err) {
-                  handleActionError(err, 'Не удалось закрепить запись');
+                  handleActionError(err, t('app.toast.saveError'));
                 }
               }}
               onDeleteDemo={async (id) => {
@@ -733,8 +761,9 @@ export default function App() {
                 try {
                   const res = await api.deleteDemo(activeTeam.id, id);
                   syncTeamState(res.team);
+                  showToast(t('app.toast.demoDeleted'));
                 } catch (err) {
-                  handleActionError(err, 'Не удалось удалить заметку');
+                  handleActionError(err, t('app.toast.deleteError'));
                 }
               }}
               isModalOpen={isDemoModalOpen}
@@ -762,7 +791,7 @@ export default function App() {
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl glass-nav brand-border border text-xs font-semibold text-[#F4F6F9] shadow-2xl max-w-[90vw] truncate sheet-panel"
+          className="fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl glass-nav brand-border border text-xs font-semibold text-ink shadow-2xl max-w-[90vw] truncate sheet-panel"
         >
           {toastMessage}
         </div>
@@ -783,14 +812,25 @@ export default function App() {
                 gameRole: role,
               });
               syncTeamState(res.team);
-              showToast(`Профиль обновлён: ${nick}`);
+              showToast(t('app.toast.profileSaved'));
             } catch (err) {
-              handleActionError(err, 'Не удалось обновить профиль');
+              handleActionError(err, t('app.toast.saveError'));
             }
           }}
           onClose={() => setIsProfileOpen(false)}
         />
       )}
+
+      {/* Mobile-First Preferences & Quick Actions Bottom Sheet */}
+      <PreferencesSheet
+        isOpen={isPreferencesOpen}
+        onClose={() => setIsPreferencesOpen(false)}
+        hasTeam
+        activeNick={myMember?.nick ?? user?.firstName ?? t('common.player')}
+        onOpenProfile={() => setIsProfileOpen(true)}
+        onOpenCreateTeam={() => setOnboardingOverlay('create')}
+        onOpenJoinTeam={() => setOnboardingOverlay('join')}
+      />
     </div>
   );
 }

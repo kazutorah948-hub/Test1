@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Check, X, Minus, RotateCcw, StickyNote } from 'lucide-react';
 import type { CS2MapId, MapEntry, MapStatus, MatchItem } from '../types';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
 import { Button, MAP_MEDIA, SurfaceCard } from './ui';
 
@@ -13,27 +14,6 @@ interface MapsViewProps {
   onResetPool: () => void;
 }
 
-const STATUS_META: Record<
-  MapStatus,
-  { label: string; badgeClass: string; borderClass: string }
-> = {
-  play: {
-    label: 'Играем',
-    badgeClass: 'brand-soft-bg brand-text brand-border border',
-    borderClass: 'brand-border',
-  },
-  ban: {
-    label: 'Бан',
-    badgeClass: 'bg-[#EF4444]/15 text-[#FCA5A5] border border-[#EF4444]/35',
-    borderClass: 'border-[#EF4444]/40',
-  },
-  none: {
-    label: 'Не выбрано',
-    badgeClass: 'bg-black/55 text-[#B3BDCB] border border-white/15',
-    borderClass: 'border-white/[0.08] hover:border-white/20',
-  },
-};
-
 export function MapsView({
   maps,
   matches,
@@ -42,17 +22,38 @@ export function MapsView({
   onUpdateMapNote,
   onResetPool,
 }: MapsViewProps) {
+  const { t } = usePreferences();
   const [filter, setFilter] = useState<'all' | MapStatus>('all');
   const [failedImages, setFailedImages] = useState<Partial<Record<CS2MapId, boolean>>>({});
   const [editingMap, setEditingMap] = useState<MapEntry | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
 
+  const statusMeta: Record<
+    MapStatus,
+    { label: string; badgeClass: string; borderClass: string }
+  > = {
+    play: {
+      label: t('mapStatus.strong'),
+      badgeClass: 'bg-black/60 text-[#4ADE80] border border-[#4ADE80]/40',
+      borderClass: 'brand-border',
+    },
+    ban: {
+      label: t('mapStatus.ban'),
+      badgeClass: 'bg-black/65 text-[#FCA5A5] border border-[#EF4444]/45',
+      borderClass: 'border-[#EF4444]/45',
+    },
+    none: {
+      label: t('mapStatus.practice'),
+      badgeClass: 'bg-black/60 text-[#E2E8F0] border border-white/20',
+      borderClass: 'border-line hover:border-line-strong',
+    },
+  };
+
   const playCount = maps.filter((m) => m.status === 'play').length;
   const banCount = maps.filter((m) => m.status === 'ban').length;
   const noneCount = maps.filter((m) => m.status === 'none').length;
 
-  // Real per-map statistics + recent match history computed strictly from completed matches' playedMaps
   const mapStats = useMemo(() => {
     const stats: Record<
       string,
@@ -119,25 +120,25 @@ export function MapsView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F4F6F9] tracking-tight leading-none">
-            Маппул CS2
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-ink tracking-tight leading-none">
+            {t('maps.title')}
           </h1>
-          <p className="text-xs sm:text-sm text-[#B3BDCB]">
-            Играем:{' '}
+          <p className="text-xs sm:text-sm text-ink-muted">
+            {t('mapStatus.strong')}:{' '}
             <strong className="font-mono-tabular brand-text">{playCount}</strong>
-            <span aria-hidden="true" className="mx-2 text-[#6E7A8C]">·</span>
-            Бан:{' '}
-            <strong className="font-mono-tabular text-[#FCA5A5]">{banCount}</strong>
-            <span aria-hidden="true" className="mx-2 text-[#6E7A8C]">·</span>
-            Не выбрано:{' '}
-            <strong className="font-mono-tabular text-[#F4F6F9]">{noneCount}</strong>
+            <span aria-hidden="true" className="mx-2 text-ink-subtle">·</span>
+            {t('mapStatus.ban')}:{' '}
+            <strong className="font-mono-tabular text-red-600 dark:text-[#FCA5A5]">{banCount}</strong>
+            <span aria-hidden="true" className="mx-2 text-ink-subtle">·</span>
+            {t('mapStatus.practice')}:{' '}
+            <strong className="font-mono-tabular text-ink">{noneCount}</strong>
           </p>
         </div>
 
         {canManage && (
           <Button variant="secondary" size="md" onClick={onResetPool}>
-            <RotateCcw className="w-3.5 h-3.5 text-[#B3BDCB]" />
-            Сбросить пул
+            <RotateCcw className="w-3.5 h-3.5 text-ink-muted" />
+            {t('common.reset')}
           </Button>
         )}
       </div>
@@ -145,16 +146,16 @@ export function MapsView({
       {/* Filter bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div
-          className="inline-flex items-center p-1 rounded-xl bg-[#111318] border border-white/[0.08] self-start overflow-x-auto max-w-full"
+          className="inline-flex items-center p-1 rounded-xl bg-surface border border-line self-start overflow-x-auto max-w-full no-scrollbar"
           role="tablist"
-          aria-label="Фильтр карт"
+          aria-label={t('maps.status')}
         >
           {(
             [
-              { id: 'all', label: `Все (${maps.length})` },
-              { id: 'play', label: `Играем (${playCount})` },
-              { id: 'ban', label: `Бан (${banCount})` },
-              { id: 'none', label: `Свободно (${noneCount})` },
+              { id: 'all', label: `${t('common.all')} (${maps.length})` },
+              { id: 'play', label: `${t('mapStatus.strong')} (${playCount})` },
+              { id: 'ban', label: `${t('mapStatus.ban')} (${banCount})` },
+              { id: 'none', label: `${t('mapStatus.practice')} (${noneCount})` },
             ] as const
           ).map((tab) => {
             const active = filter === tab.id;
@@ -165,8 +166,8 @@ export function MapsView({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setFilter(tab.id)}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  active ? 'brand-bg' : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+                className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active ? 'brand-bg' : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 {tab.label}
@@ -175,25 +176,21 @@ export function MapsView({
           })}
         </div>
 
-        <p className="text-xs text-[#838FA3]">
-          {canManage
-            ? 'Клик по карте меняет статус: Не выбрано → Играем → Бан'
-            : 'Статистика считается из завершённых матчей'}
-        </p>
+        <p className="text-xs text-ink-subtle">{t('maps.subtitle')}</p>
       </div>
 
-      {/* Compact Atmospheric Map Cards */}
+      {/* Atmospheric Map Cards (intentionally dark-scrimmed over photography for crisp contrast in both themes) */}
       {visibleMaps.length === 0 ? (
         <SurfaceCard className="rounded-2xl p-6 text-center space-y-3">
-          <p className="text-sm text-[#B3BDCB]">В этой категории пока нет карт.</p>
+          <p className="text-sm text-ink-muted">{t('common.empty')}</p>
           <Button variant="secondary" size="sm" onClick={() => setFilter('all')}>
-            Показать все 7 карт
+            {t('common.all')}
           </Button>
         </SurfaceCard>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {visibleMaps.map((map, idx) => {
-            const meta = STATUS_META[map.status];
+            const meta = statusMeta[map.status];
             const media = MAP_MEDIA[map.id] ?? MAP_MEDIA.mirage;
             const showImage = Boolean(media.image) && !failedImages[map.id];
             const st = mapStats[map.id];
@@ -215,13 +212,13 @@ export function MapsView({
                   }
                 }}
                 style={{ animationDelay: `${idx * 35}ms` }}
-                aria-label={`${map.name}: статус ${meta.label}. Нажмите для переключения`}
-                className={`group stagger-item relative w-full min-h-[164px] overflow-hidden text-left border rounded-2xl transition-all duration-200 cursor-pointer active:scale-[0.99] shadow-[0_10px_28px_rgba(0,0,0,0.36)] ${media.fallbackClass} ${meta.borderClass}`}
+                aria-label={`${map.name}: ${meta.label}`}
+                className={`group stagger-item relative w-full min-h-[168px] overflow-hidden text-left border rounded-2xl transition-all duration-200 cursor-pointer active:scale-[0.99] shadow-[0_10px_28px_rgba(15,23,42,0.16)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.36)] ${media.fallbackClass} ${meta.borderClass}`}
               >
                 {showImage && (
                   <img
                     src={media.image}
-                    alt={`Карта ${map.name}`}
+                    alt={map.name}
                     referrerPolicy="no-referrer"
                     onError={() =>
                       setFailedImages((prev) => ({ ...prev, [map.id]: true }))
@@ -264,7 +261,7 @@ export function MapsView({
                       <h2 className="font-display text-2xl sm:text-[26px] font-bold leading-none text-[#F4F6F9] tracking-tight">
                         {map.name}
                       </h2>
-                      <p className="text-[11px] font-mono-tabular text-[#B3BDCB] mt-1">
+                      <p className="text-[11px] font-mono-tabular text-[#CBD5E1] mt-1">
                         {map.code}
                       </p>
                     </div>
@@ -279,12 +276,12 @@ export function MapsView({
                   </div>
 
                   {/* Stats + recent results + tactical note */}
-                  <div className="space-y-2 pt-2 border-t border-white/10">
+                  <div className="space-y-2 pt-2 border-t border-white/15">
                     {winrate !== null ? (
                       <>
                         <div className="flex items-center justify-between text-xs">
-                          <span className="text-[#B3BDCB] font-mono-tabular">
-                            {played} {played === 1 ? 'матч' : played < 5 ? 'матча' : 'матчей'} ·{' '}
+                          <span className="text-[#CBD5E1] font-mono-tabular">
+                            {t('maps.matchesCount', { n: played })} ·{' '}
                             <span className="text-[#4ADE80]">{wins}W</span> /{' '}
                             <span className="text-[#FCA5A5]">{losses}L</span>
                           </span>
@@ -292,7 +289,7 @@ export function MapsView({
                             {winrate}%
                           </span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
                           <div
                             style={{
                               width: `${winrate}%`,
@@ -300,7 +297,7 @@ export function MapsView({
                                 winrate >= 55
                                   ? '#22C55E'
                                   : winrate >= 45
-                                    ? 'linear-gradient(90deg, var(--brand-accent), var(--brand-accent-secondary))'
+                                    ? '#60A5FA'
                                     : '#EF4444',
                             }}
                             className="h-full rounded-full transition-all duration-300"
@@ -312,12 +309,12 @@ export function MapsView({
                               <span
                                 key={i}
                                 title={`vs ${r.opponent}`}
-                                className={`px-1.5 py-0.5 rounded bg-[#0A0B0E]/70 border ${
+                                className={`px-1.5 py-0.5 rounded bg-[#0A0B0E]/75 border ${
                                   r.outcome === 'win'
-                                    ? 'text-[#4ADE80] border-[#22C55E]/25'
+                                    ? 'text-[#4ADE80] border-[#22C55E]/30'
                                     : r.outcome === 'loss'
-                                      ? 'text-[#FCA5A5] border-[#EF4444]/25'
-                                      : 'text-[#B3BDCB] border-white/10'
+                                      ? 'text-[#FCA5A5] border-[#EF4444]/30'
+                                      : 'text-[#CBD5E1] border-white/15'
                                 }`}
                               >
                                 {r.outcome === 'win' ? 'W' : r.outcome === 'loss' ? 'L' : 'D'} {r.score}
@@ -327,15 +324,15 @@ export function MapsView({
                         )}
                       </>
                     ) : (
-                      <p className="text-[11px] text-[#B3BDCB]">
-                        Сыгранных матчей пока нет
+                      <p className="text-[11px] text-[#CBD5E1]">
+                        {t('common.noData')}
                       </p>
                     )}
 
                     {/* Tactical note line + edit button */}
                     <div className="flex items-center justify-between gap-2 pt-1">
-                      <p className="text-[11px] text-[#B3BDCB] truncate flex-1">
-                        {map.note ? map.note : 'Нет тактической заметки'}
+                      <p className="text-[11px] text-[#CBD5E1] truncate flex-1">
+                        {map.note ? map.note : t('maps.noNotes')}
                       </p>
                       {canManage && (
                         <button
@@ -344,10 +341,10 @@ export function MapsView({
                             e.stopPropagation();
                             openNoteEditor(map);
                           }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold brand-text hover:underline shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#F4F6F9] hover:underline shrink-0 cursor-pointer bg-black/40 px-2 py-1 rounded-md border border-white/15"
                         >
                           <StickyNote className="w-3 h-3" />
-                          {map.note ? 'Изменить' : 'Заметка'}
+                          {map.note ? t('common.edit') : t('maps.editNotes')}
                         </button>
                       )}
                     </div>
@@ -362,15 +359,15 @@ export function MapsView({
       {/* Tactical Note Modal */}
       {editingMap && (
         <ModalSheet
-          title={`Заметка: ${editingMap.name}`}
+          title={`${t('maps.notes')}: ${editingMap.name}`}
           titleId="map-note-title"
           maxWidthClass="sm:max-w-md"
           onClose={() => setEditingMap(null)}
         >
           <form onSubmit={handleSaveNote} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="map-note-input" className="text-xs font-medium text-[#B3BDCB] block">
-                Тактические заметки, раскидки и приоритеты
+              <label htmlFor="map-note-input" className="text-xs font-medium text-ink-muted block">
+                {t('maps.notes')}
               </label>
               <textarea
                 id="map-note-input"
@@ -379,10 +376,10 @@ export function MapsView({
                 value={noteDraft}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setNoteDraft(e.target.value)}
-                placeholder="Например: сильная CT-сторона, начинаем с дефолта 1-3-1, бан против агрессивных команд"
-                className="w-full p-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none resize-none"
+                placeholder={t('maps.notesPlaceholder')}
+                className="w-full p-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none resize-none"
               />
-              <p className="text-[11px] text-[#838FA3] text-right font-mono-tabular">
+              <p className="text-[11px] text-ink-subtle text-right font-mono-tabular">
                 {noteDraft.length}/200
               </p>
             </div>
@@ -394,10 +391,10 @@ export function MapsView({
                 onClick={() => setEditingMap(null)}
                 className="flex-1"
               >
-                Отмена
+                {t('common.cancel')}
               </Button>
               <Button type="submit" variant="primary" size="lg" disabled={savingNote} className="flex-1">
-                {savingNote ? 'Сохранение...' : 'Сохранить'}
+                {savingNote ? t('common.saving') : t('maps.saveNotes')}
               </Button>
             </div>
           </form>

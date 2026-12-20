@@ -1,3 +1,5 @@
+import { getActiveLang, getLocaleTag } from './i18n';
+
 const MIN_STEAM64 = 76561197960265728n;
 const MAX_STEAM64 = 76561202255233023n;
 
@@ -34,27 +36,27 @@ export function formatLeetifyRating(val: number | null | undefined): string {
 }
 
 export function getLeetifyRatingColorClass(val: number | null | undefined): string {
-  if (typeof val !== 'number' || !Number.isFinite(val)) return 'text-[#A6B0BF]';
-  if (val >= 1) return 'text-[#4ADE80]';
-  if (val > 0) return 'text-[#86EFAC]';
-  if (val <= -1) return 'text-[#FCA5A5]';
-  return 'text-[#F4F6F9]';
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 'text-ink-subtle';
+  if (val >= 1) return 'text-emerald-600 dark:text-[#4ADE80]';
+  if (val > 0) return 'text-emerald-700 dark:text-[#86EFAC]';
+  if (val <= -1) return 'text-red-600 dark:text-[#FCA5A5]';
+  return 'text-ink';
 }
 
 export function formatPremierRating(val: number | null | undefined): string {
   if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return '—';
-  return val.toLocaleString('ru-RU');
+  return val.toLocaleString(getLocaleTag(getActiveLang()));
 }
 
 export function getPremierColorClass(val: number | null | undefined): string {
-  if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return 'text-[#A6B0BF]';
-  if (val >= 30000) return 'text-[#FACC15]'; // Gold
-  if (val >= 25000) return 'text-[#FB7185]'; // Red
-  if (val >= 20000) return 'text-[#E879F9]'; // Pink
-  if (val >= 15000) return 'text-[#A78BFA]'; // Purple
-  if (val >= 10000) return 'text-[#60A5FA]'; // Blue
-  if (val >= 5000) return 'text-[#38BDF8]'; // Light blue
-  return 'text-[#CBD5E1]';
+  if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return 'text-ink-subtle';
+  if (val >= 30000) return 'text-amber-600 dark:text-[#FACC15]'; // Gold
+  if (val >= 25000) return 'text-rose-600 dark:text-[#FB7185]'; // Red
+  if (val >= 20000) return 'text-fuchsia-600 dark:text-[#E879F9]'; // Pink
+  if (val >= 15000) return 'text-violet-600 dark:text-[#A78BFA]'; // Purple
+  if (val >= 10000) return 'text-blue-600 dark:text-[#60A5FA]'; // Blue
+  if (val >= 5000) return 'text-sky-600 dark:text-[#38BDF8]'; // Light blue
+  return 'text-ink-muted';
 }
 
 export function formatDecimal(val: number | null | undefined, digits = 1): string {
@@ -89,14 +91,14 @@ export function formatShortDate(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+  return d.toLocaleDateString(getLocaleTag(getActiveLang()), { day: '2-digit', month: '2-digit' });
 }
 
 export function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('ru-RU', {
+  return d.toLocaleString(getLocaleTag(getActiveLang()), {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',

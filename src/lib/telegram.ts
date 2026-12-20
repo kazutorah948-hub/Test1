@@ -3,6 +3,7 @@ export interface TelegramUser {
   first_name: string;
   last_name?: string;
   username?: string;
+  language_code?: string;
 }
 
 export interface TelegramSafeAreaInset {
@@ -74,6 +75,48 @@ export function getTelegramInitData(): string {
 export function getTelegramStartParam(): string | null {
   const param = getTelegramWebApp()?.initDataUnsafe?.start_param;
   return param ? String(param).trim() : null;
+}
+
+export function getTelegramLanguageCode(): string | null {
+  const code = getTelegramWebApp()?.initDataUnsafe?.user?.language_code;
+  return code ? String(code).trim() : null;
+}
+
+export function getTelegramColorScheme(): 'light' | 'dark' | null {
+  const tg = getTelegramWebApp();
+  if (!tg || !isTelegramMiniApp()) return null;
+  if (tg.colorScheme === 'light' || tg.colorScheme === 'dark') {
+    return tg.colorScheme;
+  }
+  return null;
+}
+
+export function syncTelegramChromeTheme(theme: 'light' | 'dark'): void {
+  const tg = getTelegramWebApp();
+  if (!tg || !isTelegramMiniApp()) return;
+  const bg = theme === 'dark' ? '#0A0B0E' : '#F4F6F9';
+  try {
+    tg.setHeaderColor?.(bg);
+    tg.setBackgroundColor?.(bg);
+    tg.setBottomBarColor?.(bg);
+  } catch {
+    // Ignore unsupported Telegram WebApp methods in older clients
+  }
+}
+
+export function subscribeTelegramTheme(
+  callback: (scheme: 'light' | 'dark') => void
+): () => void {
+  const tg = getTelegramWebApp();
+  if (!tg || !isTelegramMiniApp()) return () => {};
+  const handleThemeChanged = () => {
+    const scheme = getTelegramColorScheme();
+    if (scheme) callback(scheme);
+  };
+  tg.onEvent?.('themeChanged', handleThemeChanged);
+  return () => {
+    tg.offEvent?.('themeChanged', handleThemeChanged);
+  };
 }
 
 /**
@@ -249,9 +292,13 @@ export function initTelegramWebApp(options: InitTelegramOptions = {}): () => voi
     try {
       tg.ready();
       tg.expand();
-      tg.setHeaderColor?.('#0A0B0E');
-      tg.setBackgroundColor?.('#0A0B0E');
-      tg.setBottomBarColor?.('#0A0B0E');
+      const initialTheme: 'light' | 'dark' =
+        typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+          ? 'dark'
+          : tg.colorScheme === 'light'
+            ? 'light'
+            : 'dark';
+      syncTelegramChromeTheme(initialTheme);
     } catch {
       // Ignore unsupported Telegram WebApp methods in older clients
     }

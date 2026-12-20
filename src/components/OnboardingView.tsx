@@ -8,6 +8,7 @@ import {
   extractPaletteFromLogo,
   PRESET_BRAND_COLORS,
 } from '../lib/colorTheme';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { TeamLogo } from './TeamLogo';
 import { scrollFieldIntoView } from './ModalSheet';
 import { Button } from './ui';
@@ -27,6 +28,8 @@ export function OnboardingView({
   onTeamReady,
   onCancel,
 }: OnboardingViewProps) {
+  const { t, resolvedTheme } = usePreferences();
+
   const [mode, setMode] = useState<'choose' | 'create' | 'join'>(
     initialInviteCode ? 'join' : initialMode
   );
@@ -70,7 +73,7 @@ export function OnboardingView({
 
   const effectivePreviewHex = brandColorOverride ?? extractedHex;
   const previewPalette = effectivePreviewHex
-    ? buildPaletteFromHex(effectivePreviewHex)
+    ? buildPaletteFromHex(effectivePreviewHex, undefined, undefined, resolvedTheme)
     : null;
 
   const extractCode = (raw: string): string => {
@@ -98,7 +101,7 @@ export function OnboardingView({
       setLogoUrl(compressed);
       setBrandColorOverride(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка загрузки логотипа');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       e.target.value = '';
     }
@@ -108,11 +111,11 @@ export function OnboardingView({
     e.preventDefault();
     setError('');
     if (name.trim().length < 2) {
-      setError('Введите название команды (минимум 2 символа)');
+      setError(t('onboarding.errNameRequired'));
       return;
     }
     if (tag.trim().length < 2) {
-      setError('Введите тег команды (2–8 символов)');
+      setError(t('onboarding.teamTag'));
       return;
     }
 
@@ -128,7 +131,7 @@ export function OnboardingView({
       });
       onTeamReady(res.team, res.teams);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось создать команду');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setBusy(false);
     }
@@ -137,7 +140,7 @@ export function OnboardingView({
   const handleLookupInvite = async () => {
     const code = extractCode(inviteInput);
     if (!code) {
-      setError('Введите код или ссылку-приглашение');
+      setError(t('onboarding.errCodeRequired'));
       return;
     }
     setError('');
@@ -147,7 +150,7 @@ export function OnboardingView({
       setInvitePreview(preview);
     } catch (err) {
       setInvitePreview(null);
-      setError(err instanceof Error ? err.message : 'Код не найден');
+      setError(err instanceof Error ? err.message : t('onboarding.errCodeRequired'));
     } finally {
       setBusy(false);
     }
@@ -157,7 +160,7 @@ export function OnboardingView({
     e.preventDefault();
     const code = extractCode(inviteInput);
     if (!code) {
-      setError('Введите код или ссылку-приглашение');
+      setError(t('onboarding.errCodeRequired'));
       return;
     }
     setError('');
@@ -170,7 +173,7 @@ export function OnboardingView({
       });
       onTeamReady(res.team, res.teams);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось вступить в команду');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setBusy(false);
     }
@@ -186,16 +189,16 @@ export function OnboardingView({
             style={{ background: 'var(--brand-glow)' }}
           />
           <div className="relative space-y-5 flex flex-col items-center">
-            <div className="w-14 h-14 rounded-2xl bg-[#171A21] border border-white/10 flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
+            <div className="w-14 h-14 rounded-2xl bg-surface-elevated border border-line flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.12)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
               <Shield className="w-6 h-6 brand-text" strokeWidth={1.75} />
             </div>
 
             <div className="space-y-2 max-w-md">
-              <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F4F6F9] tracking-tight leading-tight">
-                Пока нет ни одной команды
+              <h1 className="font-display text-3xl sm:text-4xl font-bold text-ink tracking-tight leading-tight">
+                {t('onboarding.title')}
               </h1>
-              <p className="text-sm text-[#A6B0BF] leading-relaxed">
-                Создайте командный центр для CS2: загрузите логотип, настройте состав, расписание матчей, маппул и библиотеку демок.
+              <p className="text-sm text-ink-muted leading-relaxed">
+                {t('onboarding.subtitle')}
               </p>
             </div>
 
@@ -207,14 +210,14 @@ export function OnboardingView({
                 className="w-full sm:w-auto min-w-[230px]"
               >
                 <Plus className="w-4 h-4" />
-                Создать команду
+                {t('onboarding.createTeam')}
               </Button>
               <button
                 type="button"
                 onClick={() => setMode('join')}
-                className="text-xs font-medium text-[#A6B0BF] hover:text-[#F4F6F9] inline-flex items-center gap-1.5 py-2 transition-colors cursor-pointer"
+                className="text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1.5 py-2 transition-colors cursor-pointer"
               >
-                <span>Вступить по коду приглашения</span>
+                <span>{t('onboarding.joinTeam')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -222,14 +225,14 @@ export function OnboardingView({
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="space-y-1.5 pb-4 border-b border-white/[0.08]">
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F4F6F9] tracking-tight leading-tight">
-              {mode === 'create' ? 'Создание команды' : 'Вступление в команду'}
+          <div className="space-y-1.5 pb-4 border-b border-line">
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-ink tracking-tight leading-tight">
+              {mode === 'create' ? t('onboarding.createTitle') : t('onboarding.joinTitle')}
             </h1>
-            <p className="text-sm text-[#A6B0BF]">
+            <p className="text-sm text-ink-muted">
               {mode === 'create'
-                ? 'Вы получите роль менеджера, уникальный ID команды и приглашение для состава. Цветовая тема автоматически подстроится под логотип.'
-                : 'Введите код приглашения или ссылку от менеджера команды.'}
+                ? t('onboarding.logoHint')
+                : t('onboarding.inviteCodeHint')}
             </p>
           </div>
 
@@ -248,25 +251,24 @@ export function OnboardingView({
                   />
                   {previewPalette && (
                     <span
-                      title={`Цвет бренда: ${previewPalette.accent}`}
                       style={{ backgroundColor: previewPalette.accent }}
-                      className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-[#111318] shadow"
+                      className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-surface shadow"
                     />
                   )}
                 </div>
                 <div className="space-y-2 flex-1 min-w-0">
                   <div>
-                    <p className="text-xs font-semibold text-[#F4F6F9]">
-                      Логотип команды
+                    <p className="text-xs font-semibold text-ink">
+                      {t('onboarding.teamLogo')}
                     </p>
-                    <p className="text-[11px] text-[#A6B0BF]">
-                      PNG, JPEG или WebP — палитра подстроится автоматически
+                    <p className="text-[11px] text-ink-muted">
+                      {t('onboarding.logoHint')}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#171A21] hover:bg-[#1E222B] border border-white/10 text-xs font-medium text-[#F4F6F9] transition-colors cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-surface-elevated hover:bg-surface-raised border border-line text-xs font-medium text-ink transition-colors cursor-pointer">
                       <Upload className="w-3.5 h-3.5 brand-text" />
-                      <span>Загрузить</span>
+                      <span>{t('onboarding.uploadLogo')}</span>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -282,10 +284,10 @@ export function OnboardingView({
                           setLogoUrl(null);
                           setExtractedHex(null);
                         }}
-                        className="text-[#FCA5A5] hover:text-[#FCA5A5]"
+                        className="text-red-600 dark:text-[#FCA5A5]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        Убрать
+                        {t('common.delete')}
                       </Button>
                     )}
                   </div>
@@ -295,16 +297,16 @@ export function OnboardingView({
               {/* Optional manual accent color */}
               <div className="surface-card rounded-2xl p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[#A6B0BF]">
-                    Акцентный цвет (необязательно)
+                  <span className="text-xs font-medium text-ink-muted">
+                    {t('team.primaryColor')} ({t('common.optional')})
                   </span>
                   {brandColorOverride && (
                     <button
                       type="button"
                       onClick={() => setBrandColorOverride(null)}
-                      className="text-[11px] font-medium text-[#A6B0BF] hover:text-[#F4F6F9] cursor-pointer"
+                      className="text-[11px] font-medium text-ink-muted hover:text-ink cursor-pointer"
                     >
-                      Сбросить на авто
+                      {t('common.reset')}
                     </button>
                   )}
                 </div>
@@ -319,21 +321,20 @@ export function OnboardingView({
                         title={swatch.label}
                         onClick={() => setBrandColorOverride(swatch.hex)}
                         style={{ backgroundColor: swatch.hex }}
-                        className={`w-7 h-7 rounded-lg transition-transform cursor-pointer border ${
+                        className={`w-8 h-8 rounded-lg transition-transform cursor-pointer border ${
                           selected
-                            ? 'scale-110 border-white ring-2 ring-white/30'
-                            : 'border-white/15 hover:scale-105'
+                            ? 'scale-110 border-ink ring-2 ring-[var(--brand-border)]'
+                            : 'border-line-strong hover:scale-105'
                         }`}
                       />
                     );
                   })}
-                  <label className="text-[11px] text-[#A6B0BF] inline-flex items-center gap-1.5 pl-1 cursor-pointer">
-                    <span>Свой</span>
+                  <label className="text-[11px] text-ink-muted inline-flex items-center gap-1.5 pl-1 cursor-pointer">
                     <input
                       type="color"
-                      value={brandColorOverride ?? extractedHex ?? '#DCE4EE'}
+                      value={brandColorOverride ?? extractedHex ?? '#3B82F6'}
                       onChange={(e) => setBrandColorOverride(e.target.value.toUpperCase())}
-                      className="w-7 h-7 rounded-md bg-transparent border border-white/15 cursor-pointer"
+                      className="w-8 h-8 rounded-md bg-transparent border border-line-strong cursor-pointer"
                     />
                   </label>
                 </div>
@@ -341,8 +342,8 @@ export function OnboardingView({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2 space-y-1.5">
-                  <label htmlFor="team-name" className="text-xs font-medium text-[#A6B0BF] block">
-                    Название команды
+                  <label htmlFor="team-name" className="text-xs font-medium text-ink-muted block">
+                    {t('onboarding.teamName')}
                   </label>
                   <input
                     id="team-name"
@@ -350,15 +351,15 @@ export function OnboardingView({
                     value={name}
                     onFocus={scrollFieldIntoView}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Введите название команды"
+                    placeholder={t('onboarding.teamNamePlaceholder')}
                     maxLength={40}
-                    className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none transition-colors"
+                    className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none transition-colors"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="team-tag" className="text-xs font-medium text-[#A6B0BF] block">
-                    Тег (2–8)
+                  <label htmlFor="team-tag" className="text-xs font-medium text-ink-muted block">
+                    {t('onboarding.teamTag')}
                   </label>
                   <input
                     id="team-tag"
@@ -366,17 +367,17 @@ export function OnboardingView({
                     value={tag}
                     onFocus={scrollFieldIntoView}
                     onChange={(e) => setTag(e.target.value.toUpperCase())}
-                    placeholder="TAG"
+                    placeholder={t('onboarding.teamTagPlaceholder')}
                     maxLength={8}
-                    className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular uppercase text-[#F4F6F9] placeholder:text-[#6B7482] outline-none transition-colors"
+                    className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular uppercase text-ink placeholder:text-ink-subtle outline-none transition-colors"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label htmlFor="creator-nick" className="text-xs font-medium text-[#A6B0BF] block">
-                    Ваш ник в команде
+                  <label htmlFor="creator-nick" className="text-xs font-medium text-ink-muted block">
+                    {t('onboarding.yourNick')}
                   </label>
                   <input
                     id="creator-nick"
@@ -385,20 +386,20 @@ export function OnboardingView({
                     onFocus={scrollFieldIntoView}
                     onChange={(e) => setCreatorNick(e.target.value)}
                     maxLength={24}
-                    className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none transition-colors"
+                    className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none transition-colors"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="creator-role" className="text-xs font-medium text-[#A6B0BF] block">
-                    Игровая роль
+                  <label htmlFor="creator-role" className="text-xs font-medium text-ink-muted block">
+                    {t('team.gameRole')}
                   </label>
                   <select
                     id="creator-role"
                     value={creatorGameRole}
                     onFocus={scrollFieldIntoView}
                     onChange={(e) => setCreatorGameRole(e.target.value)}
-                    className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none transition-colors"
+                    className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none transition-colors"
                   >
                     {PLAYER_ROLES.map((r) => (
                       <option key={r} value={r}>
@@ -409,7 +410,7 @@ export function OnboardingView({
                 </div>
               </div>
 
-              {error && <p className="text-xs text-[#FCA5A5]">{error}</p>}
+              {error && <p className="text-xs text-red-600 dark:text-[#FCA5A5]">{error}</p>}
 
               <div className="pt-2 flex gap-2.5">
                 <Button
@@ -418,10 +419,10 @@ export function OnboardingView({
                   onClick={() => (onCancel ? onCancel() : setMode('choose'))}
                   className="flex-1"
                 >
-                  Назад
+                  {t('common.back')}
                 </Button>
                 <Button type="submit" variant="primary" size="lg" disabled={busy} className="flex-1">
-                  {busy ? 'Создание...' : 'Создать команду'}
+                  {busy ? t('common.creating') : t('onboarding.createTeam')}
                 </Button>
               </div>
             </form>
@@ -430,8 +431,8 @@ export function OnboardingView({
           {mode === 'join' && (
             <form onSubmit={handleJoinTeam} className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="invite-code" className="text-xs font-medium text-[#A6B0BF] block">
-                  Код или ссылка-приглашение
+                <label htmlFor="invite-code" className="text-xs font-medium text-ink-muted block">
+                  {t('onboarding.inviteCode')}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -444,8 +445,8 @@ export function OnboardingView({
                       setInvitePreview(null);
                       if (error) setError('');
                     }}
-                    placeholder="Введите код или ссылку"
-                    className="flex-1 min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] placeholder:text-[#6B7482] outline-none transition-colors"
+                    placeholder={t('onboarding.inviteCodePlaceholder')}
+                    className="flex-1 min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink placeholder:text-ink-subtle outline-none transition-colors"
                   />
                   <Button
                     variant="secondary"
@@ -453,13 +454,13 @@ export function OnboardingView({
                     onClick={handleLookupInvite}
                     disabled={busy}
                   >
-                    Проверить
+                    {t('common.search')}
                   </Button>
                 </div>
               </div>
 
               {invitePreview && (
-                <div className="surface-card rounded-2xl p-4 flex items-center gap-3.5 border-[#22C55E]/35 bg-[#22C55E]/[0.06]">
+                <div className="surface-card rounded-2xl p-4 flex items-center gap-3.5 border-emerald-500/35 bg-emerald-500/[0.06]">
                   <TeamLogo
                     name={invitePreview.name}
                     tag={invitePreview.tag}
@@ -468,21 +469,21 @@ export function OnboardingView({
                     textClass="text-sm"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-[#F4F6F9] truncate">
+                    <p className="text-sm font-semibold text-ink truncate">
                       {invitePreview.name} · {invitePreview.tag}
                     </p>
-                    <p className="text-xs text-[#A6B0BF]">
-                      Участников: {invitePreview.memberCount}
+                    <p className="text-xs text-ink-muted">
+                      {t('team.rosterCount', { n: invitePreview.memberCount })}
                     </p>
                   </div>
-                  <Check className="w-4 h-4 text-[#22C55E] shrink-0" />
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-[#22C55E] shrink-0" />
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label htmlFor="join-nick" className="text-xs font-medium text-[#A6B0BF] block">
-                    Ваш ник в CS2
+                  <label htmlFor="join-nick" className="text-xs font-medium text-ink-muted block">
+                    {t('onboarding.yourNick')}
                   </label>
                   <input
                     id="join-nick"
@@ -491,20 +492,20 @@ export function OnboardingView({
                     onFocus={scrollFieldIntoView}
                     onChange={(e) => setJoinNick(e.target.value)}
                     maxLength={24}
-                    className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none transition-colors"
+                    className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none transition-colors"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="join-role" className="text-xs font-medium text-[#A6B0BF] block">
-                    Игровая роль
+                  <label htmlFor="join-role" className="text-xs font-medium text-ink-muted block">
+                    {t('team.gameRole')}
                   </label>
                   <select
                     id="join-role"
                     value={joinGameRole}
                     onFocus={scrollFieldIntoView}
                     onChange={(e) => setJoinGameRole(e.target.value)}
-                    className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none transition-colors"
+                    className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none transition-colors"
                   >
                     {PLAYER_ROLES.map((r) => (
                       <option key={r} value={r}>
@@ -515,7 +516,7 @@ export function OnboardingView({
                 </div>
               </div>
 
-              {error && <p className="text-xs text-[#FCA5A5]">{error}</p>}
+              {error && <p className="text-xs text-red-600 dark:text-[#FCA5A5]">{error}</p>}
 
               <div className="pt-2 flex gap-2.5">
                 <Button
@@ -524,10 +525,10 @@ export function OnboardingView({
                   onClick={() => (onCancel ? onCancel() : setMode('choose'))}
                   className="flex-1"
                 >
-                  Назад
+                  {t('common.back')}
                 </Button>
                 <Button type="submit" variant="primary" size="lg" disabled={busy} className="flex-1">
-                  {busy ? 'Вступление...' : 'Вступить'}
+                  {busy ? t('onboarding.joining') : t('onboarding.joinAction')}
                 </Button>
               </div>
             </form>

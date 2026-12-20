@@ -15,10 +15,13 @@ import {
   Lock,
   BarChart3,
   Image as ImageIcon,
+  Sun,
+  Moon,
+  Monitor,
+  Globe,
 } from 'lucide-react';
 import {
   PLAYER_ROLES,
-  TEAM_ROLE_LABELS,
   type AppConfig,
   type LeetifyPlayerSummary,
   type TaskCategory,
@@ -47,6 +50,8 @@ import {
   getPremierColorClass,
   isValidSteamId64Client,
 } from '../lib/leetifyFormat';
+import { getLangNativeName, LANG_OPTIONS } from '../lib/i18n';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { TeamBanner } from './TeamBanner';
 import { TeamLogo } from './TeamLogo';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
@@ -68,15 +73,6 @@ interface TeamSettingsViewProps {
   onToast: (msg: string) => void;
 }
 
-const SUB_TABS: { id: SettingsSubTab; label: string }[] = [
-  { id: 'profile', label: 'Профиль' },
-  { id: 'roster', label: 'Состав' },
-  { id: 'stats', label: 'Статистика' },
-  { id: 'tasks', label: 'Задачи' },
-  { id: 'invites', label: 'Приглашения' },
-  { id: 'settings', label: 'Настройки' },
-];
-
 export function TeamSettingsView({
   team,
   config,
@@ -86,6 +82,18 @@ export function TeamSettingsView({
   onOpenJoinTeam,
   onToast,
 }: TeamSettingsViewProps) {
+  const {
+    t,
+    lang,
+    resolvedTheme,
+    themePref,
+    setThemePref,
+    systemTheme,
+    langPref,
+    setLangPref,
+    deviceLang,
+  } = usePreferences();
+
   const isManager = team.myRole === 'manager';
   const canEditRoster =
     team.myRole === 'manager' || team.myRole === 'coach' || team.myRole === 'captain';
@@ -97,6 +105,261 @@ export function TeamSettingsView({
       setSubTab(initialSubTab);
     }
   }, [initialSubTab]);
+
+  const roleLabel = (role: TeamRole): string => {
+    switch (role) {
+      case 'manager':
+        return t('role.manager');
+      case 'coach':
+        return t('role.coach');
+      case 'captain':
+        return t('role.captain');
+      default:
+        return t('role.player');
+    }
+  };
+
+  const copy = useMemo(() => {
+    if (lang === 'en') {
+      return {
+        subProfile: 'Profile',
+        subTasks: 'Tasks',
+        newTeamBtn: '+ New team',
+        bgImage: 'Workspace background',
+        bgActive: 'Active',
+        bgDefault: 'Clean neutral surface',
+        bgUpload: 'Upload background',
+        bgReplace: 'Replace background',
+        bgHint: 'Softly tinted to preserve text readability.',
+        bannerLoaded: 'Uploaded',
+        bannerDefault: 'Adaptive neutral gradient',
+        bannerReplace: 'Replace banner',
+        bannerHint: 'Displayed at the top of HQ and team profile.',
+        colorsTitle: 'Brand colors & gradients',
+        manual: 'Manual',
+        neutral: 'Neutral',
+        custom: 'Custom',
+        mainSquad: 'Main',
+        benchSquad: 'Bench',
+        toMain: 'To main',
+        toBench: 'To bench',
+        attendance: 'Attendance',
+        actions: 'Actions',
+        addPlayer: 'Add player',
+        rosterSub: 'CS2 in-game role and platform permissions are managed separately.',
+        leetifyTitle: 'Player stats · Leetify',
+        leetifySub: 'Official Leetify Public CS API data. Tap a player for charts and match history.',
+        teamAverage: 'Team average',
+        teamSummary: 'Team summary',
+        manualStats: 'Manual record & league',
+        streak: 'Streak',
+        leagueLabel: 'League / tournament',
+        leaguePlaceholder: 'e.g. Open qualifiers',
+        autoFromCompleted: (n: number) => `Calculated automatically from ${n} completed matches.`,
+        manualFallback: 'No completed matches recorded yet — using manual values.',
+        tgGroupTitle: 'Telegram group & bot',
+        linked: 'Linked',
+        unlinked: 'Not linked',
+        tgChatId: 'Telegram group Chat ID',
+        tgGroupName: 'Group display name',
+        saveGroup: 'Save group link',
+        tgNote:
+          'Telegram Bot API does not allow listing all members of a group automatically. Players join via invite link, Mini App join button, or your Python bot registration command.',
+        showBotApi: 'Show endpoints for bot.py',
+        hideBotApi: 'Hide bot.py API',
+        inviteHint:
+          'Generating a new code immediately invalidates the old code and links. Players joining via invite receive the Player role.',
+        inviteReadonly:
+          'You can copy the code and join links. Only the team manager can regenerate codes or disable invites.',
+        inviteRestrictedTitle: 'Team staff only',
+        inviteRestrictedSub: 'Invite codes and join links are visible to Manager, Coach, and Captain.',
+        privateLabel: 'Private',
+        notFoundLabel: 'Not found',
+        rateLimitLabel: 'API limit',
+      };
+    }
+    if (lang === 'uk') {
+      return {
+        subProfile: 'Профіль',
+        subTasks: 'Задачі',
+        newTeamBtn: '+ Нова команда',
+        bgImage: 'Фонове зображення',
+        bgActive: 'Активно',
+        bgDefault: 'Чиста нейтральна поверхня',
+        bgUpload: 'Завантажити фон',
+        bgReplace: 'Замінити фон',
+        bgHint: 'Мʼяко приглушується для збереження читабельності тексту.',
+        bannerLoaded: 'Завантажено',
+        bannerDefault: 'Адаптивний градієнт',
+        bannerReplace: 'Замінити банер',
+        bannerHint: 'Відображається у шапці штабу та профілю команди.',
+        colorsTitle: 'Фірмові кольори та градієнти',
+        manual: 'Вручну',
+        neutral: 'Нейтральний',
+        custom: 'Свій',
+        mainSquad: 'Основа',
+        benchSquad: 'Запас',
+        toMain: 'В основу',
+        toBench: 'В запас',
+        attendance: 'Явка',
+        actions: 'Дії',
+        addPlayer: 'Додати гравця',
+        rosterSub: 'Ігрова роль у CS2 та права доступу на платформі розділені.',
+        leetifyTitle: 'Статистика гравців · Leetify',
+        leetifySub: 'Офіційні дані Leetify Public CS API. Натисніть на гравця для графіків та історії матчів.',
+        teamAverage: 'Середнє по команді',
+        teamSummary: 'Зведення команди',
+        manualStats: 'Ручні показники та турнір',
+        streak: 'Серія',
+        leagueLabel: 'Ліга / турнір',
+        leaguePlaceholder: 'Наприклад: відкриті кваліфікації',
+        autoFromCompleted: (n: number) => `Розраховано автоматично за ${n} завершеними матчами.`,
+        manualFallback: 'Завершених матчів поки немає — використовуються ручні значення.',
+        tgGroupTitle: 'Telegram-група та бот',
+        linked: 'Привʼязана',
+        unlinked: 'Не привʼязана',
+        tgChatId: 'Chat ID Telegram-групи',
+        tgGroupName: 'Назва групи (для відображення)',
+        saveGroup: 'Зберегти привʼязку групи',
+        tgNote:
+          'Telegram Bot API не дозволяє автоматично отримати список усіх учасників групи. Гравці приєднуються через посилання-запрошення, кнопку в Mini App або команду бота.',
+        showBotApi: 'Показати ендпоїнти для bot.py',
+        hideBotApi: 'Сховати API для bot.py',
+        inviteHint:
+          'Після генерації нового коду старий код і посилання перестануть працювати. Нові учасники отримують роль «Гравець».',
+        inviteReadonly:
+          'Ви можете копіювати код і посилання. Генерувати новий код та вимикати запрошення може лише менеджер.',
+        inviteRestrictedTitle: 'Доступно лише керівництву команди',
+        inviteRestrictedSub: 'Код запрошення та посилання бачать менеджер, тренер і капітан.',
+        privateLabel: 'Приватний',
+        notFoundLabel: 'Не знайдено',
+        rateLimitLabel: 'Ліміт API',
+      };
+    }
+    if (lang === 'de') {
+      return {
+        subProfile: 'Profil',
+        subTasks: 'Aufgaben',
+        newTeamBtn: '+ Neues Team',
+        bgImage: 'Hintergrundbild',
+        bgActive: 'Aktiv',
+        bgDefault: 'Neutrale Oberfläche',
+        bgUpload: 'Hintergrund hochladen',
+        bgReplace: 'Hintergrund ersetzen',
+        bgHint: 'Sanft abgetönt für optimale Lesbarkeit.',
+        bannerLoaded: 'Hochgeladen',
+        bannerDefault: 'Adaptiver Verlauf',
+        bannerReplace: 'Banner ersetzen',
+        bannerHint: 'Wird im Header des HQ und Teamprofils angezeigt.',
+        colorsTitle: 'Markenfarben & Verläufe',
+        manual: 'Manuell',
+        neutral: 'Neutral',
+        custom: 'Eigene',
+        mainSquad: 'Stamm',
+        benchSquad: 'Bank',
+        toMain: 'In Stamm',
+        toBench: 'Auf Bank',
+        attendance: 'Anwesenheit',
+        actions: 'Aktionen',
+        addPlayer: 'Spieler hinzufügen',
+        rosterSub: 'CS2-Rolle im Spiel und Plattform-Rechte werden getrennt verwaltet.',
+        leetifyTitle: 'Spieler-Stats · Leetify',
+        leetifySub: 'Offizielle Leetify Public CS API. Spieler antippen für Charts & Match-Historie.',
+        teamAverage: 'Team-Durchschnitt',
+        teamSummary: 'Team-Bilanz',
+        manualStats: 'Manuelle Bilanz & Liga',
+        streak: 'Serie',
+        leagueLabel: 'Liga / Turnier',
+        leaguePlaceholder: 'z. B. Open Qualifier',
+        autoFromCompleted: (n: number) => `Automatisch aus ${n} abgeschlossenen Matches berechnet.`,
+        manualFallback: 'Noch keine abgeschlossenen Matches — manuelle Werte aktiv.',
+        tgGroupTitle: 'Telegram-Gruppe & Bot',
+        linked: 'Verknüpft',
+        unlinked: 'Nicht verknüpft',
+        tgChatId: 'Telegram-Gruppen Chat-ID',
+        tgGroupName: 'Gruppenname (Anzeige)',
+        saveGroup: 'Gruppenverknüpfung speichern',
+        tgNote:
+          'Die Telegram Bot API erlaubt kein automatisches Auslesen aller Gruppenmitglieder. Spieler treten über Einladungslink, Mini App oder Bot-Befehl bei.',
+        showBotApi: 'Endpoints für bot.py anzeigen',
+        hideBotApi: 'bot.py API ausblenden',
+        inviteHint:
+          'Ein neuer Code macht den alten sofort ungültig. Neue Mitglieder erhalten die Rolle „Spieler“.',
+        inviteReadonly:
+          'Du kannst Code und Links kopieren. Nur der Team-Manager kann Codes erneuern oder deaktivieren.',
+        inviteRestrictedTitle: 'Nur für Teamleitung',
+        inviteRestrictedSub: 'Einladungscode und Links sind für Manager, Coach und Kapitän sichtbar.',
+        privateLabel: 'Privat',
+        notFoundLabel: 'Nicht gefunden',
+        rateLimitLabel: 'API-Limit',
+      };
+    }
+    return {
+      subProfile: 'Профиль',
+      subTasks: 'Задачи',
+      newTeamBtn: '+ Новая команда',
+      bgImage: 'Фоновое изображение',
+      bgActive: 'Активно',
+      bgDefault: 'Чистая нейтральная поверхность',
+      bgUpload: 'Загрузить фон',
+      bgReplace: 'Заменить фон',
+      bgHint: 'Мягко приглушается для сохранения читаемости текста.',
+      bannerLoaded: 'Загружен',
+      bannerDefault: 'Адаптивный градиент',
+      bannerReplace: 'Заменить баннер',
+      bannerHint: 'Отображается в шапке штаба и профиля команды.',
+      colorsTitle: 'Фирменные цвета и градиенты',
+      manual: 'Вручную',
+      neutral: 'Нейтральный',
+      custom: 'Свой',
+      mainSquad: 'Основа',
+      benchSquad: 'Запас',
+      toMain: 'В основу',
+      toBench: 'В запас',
+      attendance: 'Явка',
+      actions: 'Действия',
+      addPlayer: 'Добавить игрока',
+      rosterSub: 'Игровая роль в CS2 и права доступа в платформе разделены.',
+      leetifyTitle: 'Статистика игроков · Leetify',
+      leetifySub: 'Официальные данные Leetify Public CS API. Нажмите на игрока для графиков и истории матчей.',
+      teamAverage: 'Среднее по команде',
+      teamSummary: 'Сводка команды',
+      manualStats: 'Ручные показатели и турнир',
+      streak: 'Серия',
+      leagueLabel: 'Лига / турнир',
+      leaguePlaceholder: 'Например: открытые квалификации',
+      autoFromCompleted: (n: number) => `Рассчитано автоматически по ${n} завершённым матчам.`,
+      manualFallback: 'Завершённых матчей с результатами пока нет — используются значения ручного учёта.',
+      tgGroupTitle: 'Telegram-группа и бот',
+      linked: 'Привязана',
+      unlinked: 'Не привязана',
+      tgChatId: 'Chat ID Telegram-группы',
+      tgGroupName: 'Название группы (для отображения)',
+      saveGroup: 'Сохранить привязку группы',
+      tgNote:
+        'Telegram Bot API не позволяет автоматически получить полный список всех участников обычной группы. Игроки попадают в команду через ссылку-приглашение, кнопку вступления в Mini App или команду бота.',
+      showBotApi: 'Показать эндпоинты для bot.py',
+      hideBotApi: 'Скрыть API для bot.py',
+      inviteHint:
+        'После генерации нового кода старый код и прежние ссылки перестанут работать. Игроки, вступившие по приглашению, получают роль «Игрок».',
+      inviteReadonly:
+        'Вы можете копировать код и ссылки. Генерировать новый код и отключать приглашения может только менеджер команды.',
+      inviteRestrictedTitle: 'Доступно только руководству команды',
+      inviteRestrictedSub: 'Код приглашения и ссылки для вступления видят менеджер, тренер и капитан команды.',
+      privateLabel: 'Приватный',
+      notFoundLabel: 'Не найден',
+      rateLimitLabel: 'Лимит API',
+    };
+  }, [lang]);
+
+  const subTabs: { id: SettingsSubTab; label: string }[] = [
+    { id: 'profile', label: copy.subProfile },
+    { id: 'roster', label: t('team.tabRoster') },
+    { id: 'stats', label: t('team.tabStats') },
+    { id: 'tasks', label: copy.subTasks },
+    { id: 'invites', label: t('team.tabInvites') },
+    { id: 'settings', label: t('team.tabSettings') },
+  ];
 
   // Identity & expanded adaptive brand state
   const [name, setName] = useState(team.name);
@@ -178,19 +441,26 @@ export function TeamSettingsView({
             (p) => p.cached && p.cooldownRemainingSec > 0 && !p.stale && p.steamId64
           );
           if (!res.configured) {
-            onToast('Ключ LEETIFY_API_KEY не настроен на сервере');
+            onToast('LEETIFY_API_KEY is not configured');
           } else if (hasAnyCooldown) {
             const maxSec = Math.max(
               ...res.players.map((p) => (p.cached ? p.cooldownRemainingSec : 0))
             );
-            onToast(`Используется кеш. Обновление через ${maxSec} сек.`);
+            onToast(
+              lang === 'en'
+                ? `Using cache. Retry in ${maxSec}s.`
+                : lang === 'de'
+                  ? `Cache aktiv. Erneut in ${maxSec}s.`
+                  : lang === 'uk'
+                    ? `Використовується кеш. Оновлення через ${maxSec} сек.`
+                    : `Используется кеш. Обновление через ${maxSec} сек.`
+            );
           } else {
-            onToast('Статистика Leetify обновлена');
+            onToast(t('app.toast.leetifySynced'));
           }
         }
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'Не удалось загрузить статистику Leetify';
+        const msg = err instanceof Error ? err.message : t('leetify.noData');
         setLeetifyError(msg);
         if (force) onToast(msg);
       } finally {
@@ -198,7 +468,7 @@ export function TeamSettingsView({
         setLeetifyRefreshing(false);
       }
     },
-    [team.id, onToast]
+    [team.id, onToast, lang, t]
   );
 
   useEffect(() => {
@@ -251,9 +521,10 @@ export function TeamSettingsView({
   }, [logoUrl]);
 
   const effectiveHex = brandColor ?? autoLogoHex;
-  const effectiveSecondaryHex = brandColorSecondary ?? (brandColor ? undefined : autoLogoSecondaryHex ?? undefined);
+  const effectiveSecondaryHex =
+    brandColorSecondary ?? (brandColor ? undefined : autoLogoSecondaryHex ?? undefined);
   const effectivePreview = effectiveHex
-    ? buildPaletteFromHex(effectiveHex, effectiveSecondaryHex, gradientIntensity)
+    ? buildPaletteFromHex(effectiveHex, effectiveSecondaryHex, gradientIntensity, resolvedTheme)
     : null;
 
   const mainCount = team.members.filter((m) => m.squad === 'main').length;
@@ -314,7 +585,7 @@ export function TeamSettingsView({
         onToast(label);
         window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
       } catch {
-        onToast('Не удалось скопировать');
+        onToast(t('app.toast.saveError'));
       }
     }
   };
@@ -327,7 +598,7 @@ export function TeamSettingsView({
       const compressed = await compressLogoFile(file);
       setLogoUrl(compressed);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка загрузки логотипа');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       e.target.value = '';
     }
@@ -341,7 +612,7 @@ export function TeamSettingsView({
       const compressed = await compressBannerFile(file, 1280, 540);
       setBannerUrl(compressed);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка загрузки баннера');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       e.target.value = '';
     }
@@ -355,7 +626,7 @@ export function TeamSettingsView({
       const compressed = await compressBannerFile(file, 1280, 720);
       setBackgroundUrl(compressed);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка загрузки фона');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       e.target.value = '';
     }
@@ -377,9 +648,9 @@ export function TeamSettingsView({
         gradientIntensity,
       });
       onTeamUpdated(res.team, res.teams);
-      onToast('Профиль и брендинг команды сохранены');
+      onToast(t('app.toast.teamSaved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сохранить');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setSavingIdentity(false);
     }
@@ -397,9 +668,9 @@ export function TeamSettingsView({
         tournamentNote: tournamentNote.trim(),
       });
       onTeamUpdated(res.team);
-      onToast('Статистика обновлена');
+      onToast(t('app.toast.teamSaved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось обновить статистику');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setSavingStats(false);
     }
@@ -415,13 +686,9 @@ export function TeamSettingsView({
         telegramGroupTitle: tgGroupTitle.trim(),
       });
       onTeamUpdated(res.team, res.teams);
-      onToast(
-        tgGroupId.trim()
-          ? 'Telegram-группа привязана'
-          : 'Привязка Telegram-группы снята'
-      );
+      onToast(t('app.toast.teamSaved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка привязки группы');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setSavingTg(false);
     }
@@ -434,9 +701,9 @@ export function TeamSettingsView({
     try {
       const res = await api.rotateInvite(team.id);
       onTeamUpdated(res.team);
-      onToast('Создан новый код приглашения');
+      onToast(t('app.toast.inviteRegenerated'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось обновить код');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setRotatingInvite(false);
     }
@@ -451,9 +718,9 @@ export function TeamSettingsView({
         inviteEnabled: !team.inviteEnabled,
       });
       onTeamUpdated(res.team, res.teams);
-      onToast(res.team.inviteEnabled ? 'Приглашения включены' : 'Приглашения отключены');
+      onToast(res.team.inviteEnabled ? t('app.toast.inviteToggledOn') : t('app.toast.inviteToggledOff'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка обновления');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setTogglingInvite(false);
     }
@@ -464,9 +731,9 @@ export function TeamSettingsView({
     try {
       const res = await api.updateMember(team.id, memberId, { teamRole: role });
       onTeamUpdated(res.team, res.teams);
-      onToast(`Роль обновлена: ${TEAM_ROLE_LABELS[role]}`);
+      onToast(`${roleLabel(role)}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сменить роль');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     }
   };
 
@@ -475,32 +742,32 @@ export function TeamSettingsView({
     try {
       const res = await api.updateMember(team.id, memberId, { squad: nextSquad });
       onTeamUpdated(res.team, res.teams);
-      onToast(nextSquad === 'main' ? 'Игрок переведён в основу' : 'Игрок переведён в запас');
+      onToast(nextSquad === 'main' ? copy.mainSquad : copy.benchSquad);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сменить состав');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     }
   };
 
-  const handleRemoveMember = async (memberId: string, nick: string) => {
+  const handleRemoveMember = async (memberId: string) => {
     setError('');
     try {
       const res = await api.removeMember(team.id, memberId);
       onTeamUpdated(res.team, res.teams);
-      onToast(`Удалён из команды: ${nick}`);
+      onToast(t('app.toast.memberRemoved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось удалить участника');
+      setError(err instanceof Error ? err.message : t('app.toast.deleteError'));
     }
   };
 
   const handleAddMember = async (e: FormEvent) => {
     e.preventDefault();
     if (!newNick.trim()) {
-      setError('Введите никнейм игрока');
+      setError(t('profile.nicknamePlaceholder'));
       return;
     }
     const cleanedSteam = extractSteamId64Input(newSteamId64);
     if (cleanedSteam && !isValidSteamId64Client(cleanedSteam)) {
-      setError('Некорректный SteamID64 (требуются 17 цифр, например 76561198000000000)');
+      setError(t('steam.invalid'));
       return;
     }
 
@@ -520,24 +787,22 @@ export function TeamSettingsView({
       setNewSteamId64('');
       setIsAddMemberOpen(false);
       setLeetifyLoadedOnce(false);
-      onToast('Игрок добавлен');
+      onToast(t('app.toast.teamSaved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось добавить игрока');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     }
   };
 
   const handleSaveSteamId = async (memberId: string, steamId64: string | null) => {
     const res = await api.updateMember(team.id, memberId, { steamId64 });
     onTeamUpdated(res.team, res.teams);
-    onToast(steamId64 ? 'SteamID64 привязан' : 'SteamID64 отвязан');
+    onToast(t('app.toast.steamLinked'));
     if (steamId64) {
       try {
         const single = await api.getMemberLeetify(team.id, memberId, false);
         setLeetifyMap((prev) => ({
           ...prev,
-          [memberId]: {
-            ...single.player,
-          },
+          [memberId]: { ...single.player },
         }));
       } catch {
         setLeetifyLoadedOnce(false);
@@ -555,7 +820,7 @@ export function TeamSettingsView({
   const manualWinRate =
     manualTotal > 0 ? Math.round((team.stats.wins / manualTotal) * 100) : 0;
 
-  const openTasksCount = (team.tasks ?? []).filter((t) => t.status !== 'done').length;
+  const openTasksCount = (team.tasks ?? []).filter((item) => item.status !== 'done').length;
 
   return (
     <div className="max-w-[1600px] mx-auto space-y-5">
@@ -567,14 +832,14 @@ export function TeamSettingsView({
         bannerUrl={bannerUrl}
         memberCount={team.members.length}
         mainCount={mainCount}
-        tournamentNote={TEAM_ROLE_LABELS[team.myRole]}
+        tournamentNote={roleLabel(team.myRole)}
         rightSlot={
           <>
             <Button variant="secondary" size="sm" onClick={onOpenJoinTeam}>
-              Вступить по коду
+              {t('nav.joinByCode')}
             </Button>
             <Button variant="primary" size="sm" onClick={onOpenCreateTeam}>
-              + Новая команда
+              {copy.newTeamBtn}
             </Button>
           </>
         }
@@ -582,51 +847,51 @@ export function TeamSettingsView({
 
       {/* Sub-navigation tabs */}
       <div
-        className="inline-flex items-center p-1 rounded-xl bg-[#111318] border border-white/[0.08] overflow-x-auto max-w-full"
+        className="inline-flex items-center p-1 rounded-xl bg-surface border border-line overflow-x-auto max-w-full"
         role="tablist"
-        aria-label="Разделы команды"
+        aria-label={t('nav.team')}
       >
-        {SUB_TABS.map((t) => {
-          const active = subTab === t.id;
+        {subTabs.map((tab) => {
+          const active = subTab === tab.id;
           return (
             <button
-              key={t.id}
+              key={tab.id}
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setSubTab(t.id)}
-              className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                active ? 'brand-bg' : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+              onClick={() => setSubTab(tab.id)}
+              className={`min-h-[38px] px-3.5 sm:px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                active ? 'brand-bg' : 'text-ink-muted hover:text-ink'
               }`}
             >
-              {t.label}
-              {t.id === 'roster' ? ` (${team.members.length})` : ''}
-              {t.id === 'tasks' && openTasksCount > 0 ? ` (${openTasksCount})` : ''}
+              {tab.label}
+              {tab.id === 'roster' ? ` (${team.members.length})` : ''}
+              {tab.id === 'tasks' && openTasksCount > 0 ? ` (${openTasksCount})` : ''}
             </button>
           );
         })}
       </div>
 
       {error && (
-        <div className="px-4 py-3 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 text-xs text-[#FCA5A5]">
+        <div className="px-4 py-3 rounded-xl border border-red-500/35 bg-red-500/10 text-xs text-red-600 dark:text-[#FCA5A5]">
           {error}
         </div>
       )}
 
-      {/* SUB-TAB: ПРОФИЛЬ */}
+      {/* SUB-TAB: PROFILE & BRANDING */}
       {subTab === 'profile' && (
         <SurfaceCard className="rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-            <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-              Профиль и фирменный стиль
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <h2 className="font-display text-2xl font-semibold text-ink">
+              {t('team.brandingTitle')}
             </h2>
             <button
               type="button"
-              onClick={() => copyValue('team-id', team.id, 'ID команды скопирован')}
-              className="inline-flex items-center gap-1.5 text-xs font-mono-tabular text-[#A6B0BF] hover:text-[#F4F6F9] cursor-pointer"
+              onClick={() => copyValue('team-id', team.id, t('app.toast.copied'))}
+              className="inline-flex items-center gap-1.5 text-xs font-mono-tabular text-ink-muted hover:text-ink cursor-pointer"
             >
               {copiedKey === 'team-id' ? (
-                <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ADE80]" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
@@ -636,7 +901,7 @@ export function TeamSettingsView({
 
           <form onSubmit={handleSaveIdentity} className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="relative shrink-0">
+              <div className="relative shrink-0 self-start">
                 <TeamLogo
                   name={name}
                   tag={tag}
@@ -648,16 +913,16 @@ export function TeamSettingsView({
                 {effectivePreview && (
                   <span
                     style={{ backgroundColor: effectivePreview.accent }}
-                    className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-[#111318] shadow"
+                    className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-surface shadow"
                   />
                 )}
               </div>
               {isManager ? (
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">
-                    <label className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-lg border border-white/10 bg-[#171A21] hover:bg-[#1E222B] text-xs font-medium text-[#F4F6F9] cursor-pointer transition-colors">
+                    <label className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg border border-line bg-surface-elevated hover:bg-surface-raised text-xs font-medium text-ink cursor-pointer transition-colors">
                       <Upload className="w-3.5 h-3.5 brand-text" />
-                      Загрузить логотип
+                      {t('team.uploadLogo')}
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -667,25 +932,21 @@ export function TeamSettingsView({
                     </label>
                     {logoUrl && (
                       <Button variant="danger" size="sm" onClick={() => setLogoUrl(null)}>
-                        Убрать
+                        {t('team.removeLogo')}
                       </Button>
                     )}
                   </div>
-                  <p className="text-[11px] text-[#A6B0BF]">
-                    Палитра интерфейса автоматически адаптируется под логотип команды.
-                  </p>
+                  <p className="text-[11px] text-ink-muted">{t('onboarding.logoHint')}</p>
                 </div>
               ) : (
-                <p className="text-xs text-[#A6B0BF]">
-                  Изменять логотип, название, тег и цвет бренда может только менеджер команды.
-                </p>
+                <p className="text-xs text-ink-muted">{t('team.onlyManagerEdit')}</p>
               )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2 space-y-1.5">
-                <label htmlFor="cfg-name" className="text-xs font-medium text-[#A6B0BF] block">
-                  Название
+                <label htmlFor="cfg-name" className="text-xs font-medium text-ink-muted block">
+                  {t('team.teamName')}
                 </label>
                 <input
                   id="cfg-name"
@@ -693,12 +954,12 @@ export function TeamSettingsView({
                   disabled={!isManager}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none disabled:opacity-60"
+                  className="w-full min-h-[44px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none disabled:opacity-60"
                 />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="cfg-tag" className="text-xs font-medium text-[#A6B0BF] block">
-                  Тег
+                <label htmlFor="cfg-tag" className="text-xs font-medium text-ink-muted block">
+                  {t('team.teamTag')}
                 </label>
                 <input
                   id="cfg-tag"
@@ -707,42 +968,44 @@ export function TeamSettingsView({
                   value={tag}
                   onChange={(e) => setTag(e.target.value.toUpperCase())}
                   maxLength={8}
-                  className="w-full min-h-[44px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular uppercase text-[#F4F6F9] outline-none disabled:opacity-60"
+                  className="w-full min-h-[44px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular uppercase text-ink outline-none disabled:opacity-60"
                 />
               </div>
             </div>
 
-            {/* Expanded Banner & Workspace Background Uploads */}
+            {/* Banner & Workspace Background Uploads */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 space-y-3">
+              <div className="rounded-xl bg-surface-elevated border border-line p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#F4F6F9] inline-flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5 brand-text" />
-                    Баннер команды
+                    {t('team.banner')}
                   </span>
                   {bannerUrl && (
-                    <span className="text-[11px] text-[#4ADE80]">Загружен</span>
+                    <span className="text-[11px] text-emerald-600 dark:text-[#4ADE80]">
+                      {copy.bannerLoaded}
+                    </span>
                   )}
                 </div>
                 {bannerUrl ? (
-                  <div className="h-24 rounded-lg overflow-hidden border border-white/10 bg-[#0D0F13]">
+                  <div className="h-24 rounded-lg overflow-hidden border border-line bg-inset">
                     <img
                       src={bannerUrl}
-                      alt="Предпросмотр баннера"
+                      alt={t('team.banner')}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover object-center"
                     />
                   </div>
                 ) : (
-                  <div className="h-24 rounded-lg border border-dashed border-white/10 bg-[#0D0F13]/70 flex items-center justify-center text-xs text-[#838FA3]">
-                    Используется графитовый градиент
+                  <div className="h-24 rounded-lg border border-dashed border-line-strong bg-inset flex items-center justify-center text-xs text-ink-subtle">
+                    {copy.bannerDefault}
                   </div>
                 )}
                 {isManager && (
                   <div className="flex flex-wrap gap-2">
-                    <label className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border border-white/10 bg-[#111318] hover:bg-[#1E222B] text-xs font-medium text-[#F4F6F9] cursor-pointer transition-colors">
+                    <label className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-line bg-surface hover:bg-surface-raised text-xs font-medium text-ink cursor-pointer transition-colors">
                       <Upload className="w-3.5 h-3.5 brand-text" />
-                      {bannerUrl ? 'Заменить баннер' : 'Загрузить баннер'}
+                      {bannerUrl ? copy.bannerReplace : t('team.uploadBanner')}
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -752,46 +1015,46 @@ export function TeamSettingsView({
                     </label>
                     {bannerUrl && (
                       <Button variant="danger" size="sm" onClick={() => setBannerUrl(null)}>
-                        Убрать
+                        {t('team.removeLogo')}
                       </Button>
                     )}
                   </div>
                 )}
-                <p className="text-[11px] text-[#838FA3]">
-                  Отображается в шапке штаба и профиля команды.
-                </p>
+                <p className="text-[11px] text-ink-subtle">{copy.bannerHint}</p>
               </div>
 
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 space-y-3">
+              <div className="rounded-xl bg-surface-elevated border border-line p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#F4F6F9] inline-flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5 brand-text" />
-                    Фоновое изображение
+                    {copy.bgImage}
                   </span>
                   {backgroundUrl && (
-                    <span className="text-[11px] text-[#4ADE80]">Активно</span>
+                    <span className="text-[11px] text-emerald-600 dark:text-[#4ADE80]">
+                      {copy.bgActive}
+                    </span>
                   )}
                 </div>
                 {backgroundUrl ? (
-                  <div className="h-24 rounded-lg overflow-hidden border border-white/10 bg-[#0D0F13] relative">
+                  <div className="h-24 rounded-lg overflow-hidden border border-line bg-inset relative">
                     <img
                       src={backgroundUrl}
-                      alt="Предпросмотр фона"
+                      alt={copy.bgImage}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover object-center opacity-50"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0A0B0E]/80 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
                   </div>
                 ) : (
-                  <div className="h-24 rounded-lg border border-dashed border-white/10 bg-[#0D0F13]/70 flex items-center justify-center text-xs text-[#838FA3]">
-                    Чистый глубокий графит
+                  <div className="h-24 rounded-lg border border-dashed border-line-strong bg-inset flex items-center justify-center text-xs text-ink-subtle">
+                    {copy.bgDefault}
                   </div>
                 )}
                 {isManager && (
                   <div className="flex flex-wrap gap-2">
-                    <label className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border border-white/10 bg-[#111318] hover:bg-[#1E222B] text-xs font-medium text-[#F4F6F9] cursor-pointer transition-colors">
+                    <label className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg border border-line bg-surface hover:bg-surface-raised text-xs font-medium text-ink cursor-pointer transition-colors">
                       <Upload className="w-3.5 h-3.5 brand-text" />
-                      {backgroundUrl ? 'Заменить фон' : 'Загрузить фон'}
+                      {backgroundUrl ? copy.bgReplace : copy.bgUpload}
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -801,40 +1064,38 @@ export function TeamSettingsView({
                     </label>
                     {backgroundUrl && (
                       <Button variant="danger" size="sm" onClick={() => setBackgroundUrl(null)}>
-                        Убрать
+                        {t('team.removeLogo')}
                       </Button>
                     )}
                   </div>
                 )}
-                <p className="text-[11px] text-[#838FA3]">
-                  Мягко затемняется графитовым слоем для сохранения читаемости.
-                </p>
+                <p className="text-[11px] text-ink-subtle">{copy.bgHint}</p>
               </div>
             </div>
 
-            {/* Adaptive / Manual Primary + Secondary Brand Colors & Gradient Intensity */}
-            <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 space-y-4">
+            {/* Brand Colors & Gradient Intensity */}
+            <div className="rounded-xl bg-surface-elevated border border-line p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#F4F6F9] inline-flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
                   <Palette className="w-3.5 h-3.5 brand-text" />
-                  Фирменные цвета и градиенты
+                  {copy.colorsTitle}
                 </span>
                 <div className="flex items-center gap-2">
                   {effectivePreview && (
                     <span
                       aria-hidden="true"
-                      className="w-16 h-3 rounded-full border border-white/15"
+                      className="w-16 h-3 rounded-full border border-line-strong"
                       style={{
                         background: `linear-gradient(90deg, ${effectivePreview.accent}, ${effectivePreview.secondary})`,
                       }}
                     />
                   )}
-                  <span className="text-[11px] text-[#B3BDCB]">
+                  <span className="text-[11px] text-ink-muted">
                     {brandColor || brandColorSecondary
-                      ? 'Вручную'
+                      ? copy.manual
                       : autoLogoHex
-                        ? `Авто из логотипа (${autoLogoHex})`
-                        : 'Нейтральный графит'}
+                        ? `${t('team.autoFromLogo')} (${autoLogoHex})`
+                        : copy.neutral}
                   </span>
                 </div>
               </div>
@@ -842,14 +1103,15 @@ export function TeamSettingsView({
               {isManager && (
                 <div className="space-y-4">
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[11px] text-[#B3BDCB]">
-                      <span>Основной цвет</span>
-                      <span className="font-mono-tabular">{brandColor ?? autoLogoHex ?? 'Авто'}</span>
+                    <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                      <span>{t('team.primaryColor')}</span>
+                      <span className="font-mono-tabular">
+                        {brandColor ?? autoLogoHex ?? t('prefs.themeAuto')}
+                      </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {PRESET_BRAND_COLORS.map((swatch) => {
-                        const selected =
-                          brandColor?.toUpperCase() === swatch.hex.toUpperCase();
+                        const selected = brandColor?.toUpperCase() === swatch.hex.toUpperCase();
                         return (
                           <button
                             key={swatch.hex}
@@ -857,31 +1119,31 @@ export function TeamSettingsView({
                             title={swatch.label}
                             onClick={() => setBrandColor(swatch.hex)}
                             style={{ backgroundColor: swatch.hex }}
-                            className={`w-7 h-7 rounded-lg border transition-transform cursor-pointer ${
+                            className={`w-8 h-8 rounded-lg border transition-transform cursor-pointer ${
                               selected
-                                ? 'scale-110 border-white ring-2 ring-white/30'
-                                : 'border-white/15 hover:scale-105'
+                                ? 'scale-110 border-ink ring-2 ring-line-strong'
+                                : 'border-line-strong hover:scale-105'
                             }`}
                           />
                         );
                       })}
-                      <label className="text-[11px] text-[#B3BDCB] inline-flex items-center gap-1.5 pl-1 cursor-pointer">
-                        <span>Свой</span>
+                      <label className="text-[11px] text-ink-muted inline-flex items-center gap-1.5 pl-1 cursor-pointer">
+                        <span>{copy.custom}</span>
                         <input
                           type="color"
-                          value={brandColor ?? autoLogoHex ?? '#DCE4EE'}
+                          value={brandColor ?? autoLogoHex ?? '#3B82F6'}
                           onChange={(e) => setBrandColor(e.target.value.toUpperCase())}
-                          className="w-7 h-7 rounded-md bg-transparent border border-white/15 cursor-pointer"
+                          className="w-8 h-8 rounded-md bg-transparent border border-line-strong cursor-pointer"
                         />
                       </label>
                     </div>
                   </div>
 
-                  <div className="space-y-2 pt-3 border-t border-white/[0.06]">
-                    <div className="flex items-center justify-between text-[11px] text-[#B3BDCB]">
-                      <span>Вторичный цвет (свечение и графики)</span>
+                  <div className="space-y-2 pt-3 border-t border-line">
+                    <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                      <span>{t('team.secondaryColor')}</span>
                       <span className="font-mono-tabular">
-                        {brandColorSecondary ?? autoLogoSecondaryHex ?? 'Авто'}
+                        {brandColorSecondary ?? autoLogoSecondaryHex ?? t('prefs.themeAuto')}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -895,30 +1157,30 @@ export function TeamSettingsView({
                             title={swatch.label}
                             onClick={() => setBrandColorSecondary(swatch.hex)}
                             style={{ backgroundColor: swatch.hex }}
-                            className={`w-7 h-7 rounded-lg border transition-transform cursor-pointer ${
+                            className={`w-8 h-8 rounded-lg border transition-transform cursor-pointer ${
                               selected
-                                ? 'scale-110 border-white ring-2 ring-white/30'
-                                : 'border-white/15 hover:scale-105'
+                                ? 'scale-110 border-ink ring-2 ring-line-strong'
+                                : 'border-line-strong hover:scale-105'
                             }`}
                           />
                         );
                       })}
-                      <label className="text-[11px] text-[#B3BDCB] inline-flex items-center gap-1.5 pl-1 cursor-pointer">
-                        <span>Свой</span>
+                      <label className="text-[11px] text-ink-muted inline-flex items-center gap-1.5 pl-1 cursor-pointer">
+                        <span>{copy.custom}</span>
                         <input
                           type="color"
-                          value={brandColorSecondary ?? autoLogoSecondaryHex ?? '#8CA0B8'}
+                          value={brandColorSecondary ?? autoLogoSecondaryHex ?? '#64748B'}
                           onChange={(e) => setBrandColorSecondary(e.target.value.toUpperCase())}
-                          className="w-7 h-7 rounded-md bg-transparent border border-white/15 cursor-pointer"
+                          className="w-8 h-8 rounded-md bg-transparent border border-line-strong cursor-pointer"
                         />
                       </label>
                     </div>
                   </div>
 
-                  <div className="space-y-2 pt-3 border-t border-white/[0.06]">
-                    <div className="flex items-center justify-between text-[11px] text-[#B3BDCB]">
-                      <label htmlFor="cfg-gradient-intensity">Интенсивность градиента</label>
-                      <span className="font-mono-tabular font-semibold text-[#F4F6F9]">
+                  <div className="space-y-2 pt-3 border-t border-line">
+                    <div className="flex items-center justify-between text-[11px] text-ink-muted">
+                      <label htmlFor="cfg-gradient-intensity">{t('team.gradientIntensity')}</label>
+                      <span className="font-mono-tabular font-semibold text-ink">
                         {gradientIntensity}%
                       </span>
                     </div>
@@ -943,7 +1205,7 @@ export function TeamSettingsView({
                         setBrandColorSecondary(null);
                       }}
                     >
-                      Авто из логотипа
+                      {t('team.autoFromLogo')}
                     </Button>
                   </div>
                 </div>
@@ -952,61 +1214,163 @@ export function TeamSettingsView({
 
             {isManager && (
               <Button type="submit" variant="primary" size="md" disabled={savingIdentity}>
-                {savingIdentity ? 'Сохранение...' : 'Сохранить профиль'}
+                {savingIdentity ? t('common.saving') : t('team.saveBranding')}
               </Button>
             )}
           </form>
         </SurfaceCard>
       )}
 
-      {/* SUB-TAB: СОСТАВ (Professional Compact Table) */}
+      {/* SUB-TAB: ROSTER (Mobile Card List + Desktop Table) */}
       {subTab === 'roster' && (
         <SurfaceCard className="rounded-2xl overflow-hidden">
-          <div className="p-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08]">
+          <div className="p-5 flex flex-wrap items-center justify-between gap-3 border-b border-line">
             <div>
-              <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-                Состав команды
+              <h2 className="font-display text-2xl font-semibold text-ink">
+                {t('team.tabRoster')}
               </h2>
-              <p className="text-xs text-[#A6B0BF] mt-0.5">
-                Игровая роль в CS2 и права доступа в платформе разделены.
-              </p>
+              <p className="text-xs text-ink-muted mt-0.5">{copy.rosterSub}</p>
             </div>
             {canEditRoster && (
               <Button variant="primary" size="sm" onClick={() => setIsAddMemberOpen(true)}>
                 <UserPlus className="w-3.5 h-3.5" />
-                Добавить игрока
+                {copy.addPlayer}
               </Button>
             )}
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Roster Cards (<md) */}
+          <ul className="md:hidden divide-y divide-line">
+            {team.members.map((member) => {
+              const isMe = member.id === team.myMemberId;
+              const canEditSteam = canEditMemberSteam(member);
+              return (
+                <li key={member.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLeetifyMemberId(member.id)}
+                      className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+                    >
+                      <PlayerAvatar nick={member.nick} sizeClass="w-10 h-10" textClass="text-xs" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">
+                          {member.nick}
+                          {isMe && (
+                            <span className="text-[11px] font-medium brand-text ml-1.5">
+                              {t('common.you')}
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-xs text-ink-muted truncate">
+                          {member.gameRole} ·{' '}
+                          <span className={member.squad === 'main' ? 'brand-text font-medium' : ''}>
+                            {member.squad === 'main' ? copy.mainSquad : copy.benchSquad}
+                          </span>
+                        </p>
+                      </div>
+                    </button>
+
+                    <span className="font-mono-tabular text-xs text-ink-subtle shrink-0">
+                      {copy.attendance}: <strong className="text-ink">{getPlayerAttendance(member.id)}</strong>
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isManager ? (
+                      <select
+                        aria-label={`${t('team.roleInTeam')} ${member.nick}`}
+                        value={member.teamRole}
+                        onChange={(e) => handleRoleChange(member.id, e.target.value as TeamRole)}
+                        className="min-h-[38px] px-2.5 bg-surface-elevated border border-line rounded-lg text-xs font-medium text-ink outline-none cursor-pointer"
+                      >
+                        <option value="manager">{t('role.manager')}</option>
+                        <option value="coach">{t('role.coach')}</option>
+                        <option value="captain">{t('role.captain')}</option>
+                        <option value="player">{t('role.player')}</option>
+                      </select>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs text-ink-muted bg-surface-elevated border border-line px-2.5 py-1.5 rounded-lg">
+                        <ShieldCheck className="w-3 h-3" />
+                        {roleLabel(member.teamRole)}
+                      </span>
+                    )}
+
+                    {canEditSteam && (
+                      <button
+                        type="button"
+                        onClick={() => setSteamEditMember(member)}
+                        className="min-h-[38px] px-2.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Link2 className="w-3.5 h-3.5 brand-text" />
+                        {member.steamId64 ? `Steam …${member.steamId64.slice(-4)}` : t('team.linkSteam')}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLeetifyMemberId(member.id)}
+                      className="min-h-[38px] px-2.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-ink inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5 brand-text" />
+                      Leetify
+                    </button>
+
+                    {canEditRoster && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSquadToggle(member.id, member.squad === 'main' ? 'bench' : 'main')
+                        }
+                        className="min-h-[38px] px-2.5 rounded-lg border border-line bg-surface-elevated text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ArrowUpDown className="w-3 h-3 text-ink-muted" />
+                        {member.squad === 'main' ? copy.toBench : copy.toMain}
+                      </button>
+                    )}
+
+                    {isManager && !isMe && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMember(member.id)}
+                        aria-label={`${t('team.removeMember')} ${member.nick}`}
+                        className="min-h-[38px] min-w-[38px] ml-auto flex items-center justify-center rounded-lg text-ink-subtle hover:text-red-600 dark:hover:text-[#FCA5A5] hover:bg-red-500/10 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Desktop Roster Table (md+) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full min-w-[780px] text-left border-collapse">
               <thead>
-                <tr className="border-b border-white/[0.08] bg-[#0D0F13]/60 text-[11px] font-medium text-[#A6B0BF]">
-                  <th className="py-3 pl-5 pr-2 w-12">Аватар</th>
-                  <th className="py-3 px-3">Никнейм</th>
-                  <th className="py-3 px-3">Игровая роль</th>
-                  <th className="py-3 px-3">Состав</th>
-                  <th className="py-3 px-3">Роль доступа</th>
+                <tr className="border-b border-line bg-inset text-[11px] font-medium text-ink-muted">
+                  <th className="py-3 pl-5 pr-2 w-12" />
+                  <th className="py-3 px-3">{t('profile.nickname')}</th>
+                  <th className="py-3 px-3">{t('team.gameRole')}</th>
+                  <th className="py-3 px-3">{t('team.tabRoster')}</th>
+                  <th className="py-3 px-3">{t('team.roleInTeam')}</th>
                   <th className="py-3 px-3">SteamID64</th>
-                  <th className="py-3 px-3 text-right">Явка</th>
-                  <th className="py-3 pl-3 pr-5 text-right">Действия</th>
+                  <th className="py-3 px-3 text-right">{copy.attendance}</th>
+                  <th className="py-3 pl-3 pr-5 text-right">{copy.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-line">
                 {team.members.map((member) => {
                   const isMe = member.id === team.myMemberId;
                   const canEditSteam = canEditMemberSteam(member);
                   return (
-                    <tr
-                      key={member.id}
-                      className="hover:bg-white/[0.025] transition-colors"
-                    >
+                    <tr key={member.id} className="hover:bg-hover transition-colors">
                       <td className="py-3 pl-5 pr-2">
                         <button
                           type="button"
                           onClick={() => setSelectedLeetifyMemberId(member.id)}
-                          aria-label={`Статистика ${member.nick}`}
+                          aria-label={member.nick}
                           className="cursor-pointer block"
                         >
                           <PlayerAvatar nick={member.nick} sizeClass="w-8 h-8" textClass="text-[11px]" />
@@ -1018,52 +1382,52 @@ export function TeamSettingsView({
                           onClick={() => setSelectedLeetifyMemberId(member.id)}
                           className="text-left group cursor-pointer"
                         >
-                          <p className="text-sm font-semibold text-[#F4F6F9] group-hover:text-[var(--brand-accent)] transition-colors whitespace-nowrap">
+                          <p className="text-sm font-semibold text-ink group-hover:text-[var(--brand-accent)] transition-colors whitespace-nowrap">
                             {member.nick}
                             {isMe && (
                               <span className="text-[11px] font-medium brand-text ml-1.5">
-                                вы
+                                {t('common.you')}
                               </span>
                             )}
                           </p>
                           {member.telegramUsername && (
-                            <p className="text-[11px] text-[#6B7482] font-mono-tabular">
+                            <p className="text-[11px] text-ink-subtle font-mono-tabular">
                               @{member.telegramUsername}
                             </p>
                           )}
                         </button>
                       </td>
-                      <td className="py-3 px-3 text-xs text-[#F4F6F9] whitespace-nowrap">
+                      <td className="py-3 px-3 text-xs text-ink whitespace-nowrap">
                         {member.gameRole}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         <span
                           className={`text-xs font-medium ${
-                            member.squad === 'main' ? 'brand-text' : 'text-[#A6B0BF]'
+                            member.squad === 'main' ? 'brand-text' : 'text-ink-muted'
                           }`}
                         >
-                          {member.squad === 'main' ? 'Основа' : 'Запас'}
+                          {member.squad === 'main' ? copy.mainSquad : copy.benchSquad}
                         </span>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         {isManager ? (
                           <select
-                            aria-label={`Роль доступа для ${member.nick}`}
+                            aria-label={`${t('team.roleInTeam')} ${member.nick}`}
                             value={member.teamRole}
                             onChange={(e) =>
                               handleRoleChange(member.id, e.target.value as TeamRole)
                             }
-                            className="min-h-[34px] px-2.5 bg-[#171A21] border border-white/10 rounded-lg text-xs font-medium text-[#F4F6F9] outline-none cursor-pointer"
+                            className="min-h-[34px] px-2.5 bg-surface-elevated border border-line rounded-lg text-xs font-medium text-ink outline-none cursor-pointer"
                           >
-                            <option value="manager">Менеджер</option>
-                            <option value="coach">Тренер</option>
-                            <option value="captain">Капитан</option>
-                            <option value="player">Игрок</option>
+                            <option value="manager">{t('role.manager')}</option>
+                            <option value="coach">{t('role.coach')}</option>
+                            <option value="captain">{t('role.captain')}</option>
+                            <option value="player">{t('role.player')}</option>
                           </select>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs text-[#A6B0BF] bg-[#171A21] border border-white/[0.08] px-2.5 py-1 rounded-lg">
+                          <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted bg-surface-elevated border border-line px-2.5 py-1 rounded-lg">
                             <ShieldCheck className="w-3 h-3" />
-                            {TEAM_ROLE_LABELS[member.teamRole]}
+                            {roleLabel(member.teamRole)}
                           </span>
                         )}
                       </td>
@@ -1073,8 +1437,7 @@ export function TeamSettingsView({
                             <button
                               type="button"
                               onClick={() => setSelectedLeetifyMemberId(member.id)}
-                              className="text-xs font-mono-tabular text-[#A6B0BF] hover:text-[var(--brand-accent)] transition-colors cursor-pointer"
-                              title="Открыть статистику Leetify"
+                              className="text-xs font-mono-tabular text-ink-muted hover:text-[var(--brand-accent)] transition-colors cursor-pointer"
                             >
                               {member.steamId64.slice(-6)}
                             </button>
@@ -1082,8 +1445,8 @@ export function TeamSettingsView({
                               <button
                                 type="button"
                                 onClick={() => setSteamEditMember(member)}
-                                aria-label={`Изменить SteamID64 для ${member.nick}`}
-                                className="p-1 rounded-md text-[#747F91] hover:text-[#F4F6F9] hover:bg-white/[0.06] cursor-pointer"
+                                aria-label={t('team.updateSteam')}
+                                className="p-1 rounded-md text-ink-subtle hover:text-ink hover:bg-hover cursor-pointer"
                               >
                                 <Link2 className="w-3 h-3" />
                               </button>
@@ -1096,13 +1459,13 @@ export function TeamSettingsView({
                             className="inline-flex items-center gap-1 text-[11px] font-medium brand-text hover:underline cursor-pointer"
                           >
                             <Link2 className="w-3 h-3" />
-                            Привязать
+                            {t('team.linkSteam')}
                           </button>
                         ) : (
-                          <span className="text-xs text-[#6B7482]">—</span>
+                          <span className="text-xs text-ink-subtle">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
                         {getPlayerAttendance(member.id)}
                       </td>
                       <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
@@ -1110,9 +1473,9 @@ export function TeamSettingsView({
                           <button
                             type="button"
                             onClick={() => setSelectedLeetifyMemberId(member.id)}
-                            title="Статистика Leetify"
-                            aria-label={`Открыть статистику ${member.nick}`}
-                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-white/10 bg-[#171A21] hover:bg-[#1E222B] text-[#A6B0BF] hover:text-[var(--brand-accent)] cursor-pointer transition-colors"
+                            title={t('team.tabStats')}
+                            aria-label={`${t('team.tabStats')} ${member.nick}`}
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-line bg-surface-elevated hover:bg-surface-raised text-ink-muted hover:text-[var(--brand-accent)] cursor-pointer transition-colors"
                           >
                             <BarChart3 className="w-3.5 h-3.5" />
                           </button>
@@ -1125,23 +1488,18 @@ export function TeamSettingsView({
                                   member.squad === 'main' ? 'bench' : 'main'
                                 )
                               }
-                              title={
-                                member.squad === 'main'
-                                  ? 'Перевести в запас'
-                                  : 'Перевести в основу'
-                              }
-                              className="min-h-[34px] px-2.5 rounded-lg border border-white/10 bg-[#171A21] hover:bg-[#1E222B] text-xs font-medium text-[#F4F6F9] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              className="min-h-[34px] px-2.5 rounded-lg border border-line bg-surface-elevated hover:bg-surface-raised text-xs font-medium text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
                             >
-                              <ArrowUpDown className="w-3 h-3 text-[#A6B0BF]" />
-                              {member.squad === 'main' ? 'В запас' : 'В основу'}
+                              <ArrowUpDown className="w-3 h-3 text-ink-muted" />
+                              {member.squad === 'main' ? copy.toBench : copy.toMain}
                             </button>
                           )}
                           {isManager && !isMe && (
                             <button
                               type="button"
-                              onClick={() => handleRemoveMember(member.id, member.nick)}
-                              aria-label={`Удалить ${member.nick}`}
-                              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#6B7482] hover:text-[#FCA5A5] hover:bg-white/[0.05] cursor-pointer"
+                              onClick={() => handleRemoveMember(member.id)}
+                              aria-label={`${t('team.removeMember')} ${member.nick}`}
+                              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-red-600 dark:hover:text-[#FCA5A5] hover:bg-hover cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1157,30 +1515,26 @@ export function TeamSettingsView({
         </SurfaceCard>
       )}
 
-      {/* SUB-TAB: СТАТИСТИКА (Analytics Center + Leetify Public CS API + Team Summary) */}
+      {/* SUB-TAB: STATS (Analytics Center + Leetify Roster Cards/Table + Summary) */}
       {subTab === 'stats' && (
         <div className="space-y-5">
-          {/* Analytics Center */}
           <AnalyticsCenter
             team={team}
             leetifyMap={leetifyMap}
             leetifyConfigured={leetifyConfigured}
           />
 
-          {/* Leetify Roster Stats Card */}
           <SurfaceCard className="rounded-2xl overflow-hidden">
-            <div className="p-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08]">
+            <div className="p-5 flex flex-wrap items-center justify-between gap-3 border-b border-line">
               <div>
-                <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-                  Статистика игроков · Leetify
+                <h2 className="font-display text-2xl font-semibold text-ink">
+                  {copy.leetifyTitle}
                 </h2>
-                <p className="text-xs text-[#A6B0BF] mt-0.5">
-                  Официальные данные Leetify Public CS API. Нажмите на игрока для графиков и истории матчей.
-                </p>
+                <p className="text-xs text-ink-muted mt-0.5">{copy.leetifySub}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 {leetifyFetchedAt && (
-                  <span className="text-[11px] font-mono-tabular text-[#747F91]">
+                  <span className="text-[11px] font-mono-tabular text-ink-subtle">
                     {formatDateTime(leetifyFetchedAt)}
                   </span>
                 )}
@@ -1190,294 +1544,383 @@ export function TeamSettingsView({
                   disabled={leetifyLoading || leetifyRefreshing}
                   onClick={() => loadLeetifyTeam(true)}
                 >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${leetifyRefreshing ? 'animate-spin' : ''}`}
-                  />
-                  {leetifyRefreshing ? 'Обновление...' : 'Обновить статистику'}
+                  <RefreshCw className={`w-3.5 h-3.5 ${leetifyRefreshing ? 'animate-spin' : ''}`} />
+                  {leetifyRefreshing ? t('team.syncing') : t('team.syncAll')}
                 </Button>
               </div>
             </div>
 
             {!leetifyConfigured && (
-              <div className="px-5 py-3.5 bg-[#F59E0B]/10 border-b border-[#F59E0B]/25 flex items-start gap-2.5 text-xs text-[#FCD34D]">
+              <div className="px-5 py-3.5 bg-amber-500/10 border-b border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-700 dark:text-[#FCD34D]">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  Переменная окружения <span className="font-mono-tabular font-semibold">LEETIFY_API_KEY</span> не найдена на сервере. В окружении Production на Vercel статистика загрузится автоматически.
-                </span>
+                <span>LEETIFY_API_KEY</span>
               </div>
             )}
 
             {leetifyError && (
-              <div className="px-5 py-3 bg-[#EF4444]/10 border-b border-[#EF4444]/25 text-xs text-[#FCA5A5]">
+              <div className="px-5 py-3 bg-red-500/10 border-b border-red-500/25 text-xs text-red-600 dark:text-[#FCA5A5]">
                 {leetifyError}
               </div>
             )}
 
             {leetifyLoading ? (
               <div className="p-5 space-y-2.5">
-                {Array.from({ length: Math.max(2, Math.min(5, team.members.length)) }).map(
-                  (_, i) => (
-                    <div
-                      key={i}
-                      className="h-12 rounded-xl skeleton-shimmer border border-white/[0.05]"
-                    />
-                  )
-                )}
+                {Array.from({ length: Math.max(2, Math.min(5, team.members.length)) }).map((_, i) => (
+                  <div key={i} className="h-12 rounded-xl skeleton-shimmer border border-line" />
+                ))}
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-white/[0.08] bg-[#0D0F13]/60 text-[11px] font-medium text-[#A6B0BF]">
-                      <th className="py-3 pl-5 pr-3">Игрок</th>
-                      <th className="py-3 px-2.5 text-right">Premier</th>
-                      <th className="py-3 px-2.5 text-right">Leetify</th>
-                      <th className="py-3 px-2.5 text-right">Aim</th>
-                      <th className="py-3 px-2.5 text-right">Positioning</th>
-                      <th className="py-3 px-2.5 text-right">Utility</th>
-                      <th className="py-3 px-2.5 text-right">K/D</th>
-                      <th className="py-3 px-2.5 text-right">ADR</th>
-                      <th className="py-3 pl-2.5 pr-5 text-right">Win Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.06]">
-                    {team.members.map((member) => {
-                      const st = leetifyMap[member.id];
-                      const canEditSteam = canEditMemberSteam(member);
-                      const hasData = st?.status === 'ok';
-                      return (
-                        <tr
-                          key={member.id}
-                          onClick={() => setSelectedLeetifyMemberId(member.id)}
-                          className="hover:bg-white/[0.03] transition-colors cursor-pointer"
-                        >
-                          <td className="py-3 pl-5 pr-3 whitespace-nowrap">
-                            <div className="flex items-center gap-2.5">
-                              <PlayerAvatar
-                                nick={member.nick}
-                                sizeClass="w-8 h-8"
-                                textClass="text-[11px]"
-                              />
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold text-[#F4F6F9] leading-tight">
-                                  {member.nick}
-                                </p>
-                                <div className="flex items-center gap-2 mt-0.5">
-                                  <span className="text-[11px] text-[#747F91]">
-                                    {member.gameRole}
+              <>
+                {/* Mobile Leetify Stat Cards (<md) */}
+                <div className="md:hidden divide-y divide-line">
+                  {team.members.map((member) => {
+                    const st = leetifyMap[member.id];
+                    const canEditSteam = canEditMemberSteam(member);
+                    const hasData = st?.status === 'ok';
+                    return (
+                      <div
+                        key={member.id}
+                        onClick={() => setSelectedLeetifyMemberId(member.id)}
+                        className="p-4 space-y-3 hover:bg-hover transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <PlayerAvatar nick={member.nick} sizeClass="w-9 h-9" textClass="text-xs" />
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-ink truncate">{member.nick}</p>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-ink-subtle">{member.gameRole}</span>
+                                {!member.steamId64 && canEditSteam && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSteamEditMember(member);
+                                    }}
+                                    className="text-[11px] font-medium brand-text hover:underline cursor-pointer"
+                                  >
+                                    + SteamID64
+                                  </button>
+                                )}
+                                {st?.status === 'private' && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-[#F59E0B]">
+                                    <Lock className="w-2.5 h-2.5" />
+                                    {copy.privateLabel}
                                   </span>
-                                  {!member.steamId64 && canEditSteam && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setSteamEditMember(member);
-                                      }}
-                                      className="text-[11px] font-medium brand-text hover:underline cursor-pointer"
-                                    >
-                                      + SteamID64
-                                    </button>
-                                  )}
-                                  {st?.status === 'private' && (
-                                    <span className="inline-flex items-center gap-1 text-[10px] text-[#F59E0B]">
-                                      <Lock className="w-2.5 h-2.5" />
-                                      Приватный
-                                    </span>
-                                  )}
-                                  {st?.status === 'not_found' && (
-                                    <span className="text-[10px] text-[#FCA5A5]">
-                                      Не найден
-                                    </span>
-                                  )}
-                                  {st?.status === 'rate_limited' && (
-                                    <span className="text-[10px] text-[#F59E0B]">
-                                      Лимит API
-                                    </span>
-                                  )}
-                                </div>
+                                )}
                               </div>
                             </div>
+                          </div>
+
+                          <div className="text-right font-mono-tabular shrink-0">
+                            <p className={`text-sm font-bold ${hasData ? getPremierColorClass(st.premier) : 'text-ink-subtle'}`}>
+                              {hasData ? formatPremierRating(st.premier) : '—'}
+                            </p>
+                            <p className={`text-xs font-semibold ${hasData ? getLeetifyRatingColorClass(st.leetifyRating) : 'text-ink-subtle'}`}>
+                              {hasData ? formatLeetifyRating(st.leetifyRating) : '—'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {hasData && (
+                          <div className="grid grid-cols-3 gap-2 text-center bg-inset rounded-xl p-2 border border-line">
+                            <div>
+                              <p className="text-[10px] text-ink-subtle">Aim / Pos / Util</p>
+                              <p className="font-mono-tabular text-xs font-semibold text-ink mt-0.5">
+                                {formatDecimal(st.aim, 0)} / {formatDecimal(st.positioning, 0)} / {formatDecimal(st.utility, 0)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] text-ink-subtle">K/D · ADR</p>
+                              <p className="font-mono-tabular text-xs font-semibold text-ink mt-0.5">
+                                {formatDecimal(st.kd, 2)} · {formatDecimal(st.adr, 0)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] text-ink-subtle">Win Rate</p>
+                              <p className="font-mono-tabular text-xs font-semibold text-ink mt-0.5">
+                                {formatPercent(st.winrate, 1)}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {teamLeetifyAverages && (
+                    <div className="p-4 bg-inset space-y-2">
+                      <p className="text-xs font-semibold text-ink-muted">
+                        {copy.teamAverage} ({teamLeetifyAverages.count})
+                      </p>
+                      <div className="grid grid-cols-4 gap-2 text-center">
+                        <div>
+                          <p className="text-[10px] text-ink-subtle">Premier</p>
+                          <p className={`font-mono-tabular text-xs font-bold ${getPremierColorClass(teamLeetifyAverages.premier)}`}>
+                            {formatPremierRating(teamLeetifyAverages.premier !== null ? Math.round(teamLeetifyAverages.premier) : null)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-ink-subtle">Leetify</p>
+                          <p className={`font-mono-tabular text-xs font-bold ${getLeetifyRatingColorClass(teamLeetifyAverages.leetifyRating)}`}>
+                            {formatLeetifyRating(teamLeetifyAverages.leetifyRating)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-ink-subtle">K/D · ADR</p>
+                          <p className="font-mono-tabular text-xs font-bold text-ink">
+                            {formatDecimal(teamLeetifyAverages.kd, 2)} · {formatDecimal(teamLeetifyAverages.adr, 0)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-ink-subtle">WR</p>
+                          <p className="font-mono-tabular text-xs font-bold text-ink">
+                            {formatPercent(teamLeetifyAverages.winrate, 1)}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Desktop Leetify Table (md+) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full min-w-[820px] text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-line bg-inset text-[11px] font-medium text-ink-muted">
+                        <th className="py-3 pl-5 pr-3">{t('common.player')}</th>
+                        <th className="py-3 px-2.5 text-right">Premier</th>
+                        <th className="py-3 px-2.5 text-right">Leetify</th>
+                        <th className="py-3 px-2.5 text-right">Aim</th>
+                        <th className="py-3 px-2.5 text-right">Positioning</th>
+                        <th className="py-3 px-2.5 text-right">Utility</th>
+                        <th className="py-3 px-2.5 text-right">K/D</th>
+                        <th className="py-3 px-2.5 text-right">ADR</th>
+                        <th className="py-3 pl-2.5 pr-5 text-right">Win Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {team.members.map((member) => {
+                        const st = leetifyMap[member.id];
+                        const canEditSteam = canEditMemberSteam(member);
+                        const hasData = st?.status === 'ok';
+                        return (
+                          <tr
+                            key={member.id}
+                            onClick={() => setSelectedLeetifyMemberId(member.id)}
+                            className="hover:bg-hover transition-colors cursor-pointer"
+                          >
+                            <td className="py-3 pl-5 pr-3 whitespace-nowrap">
+                              <div className="flex items-center gap-2.5">
+                                <PlayerAvatar nick={member.nick} sizeClass="w-8 h-8" textClass="text-[11px]" />
+                                <div className="min-w-0">
+                                  <p className="text-sm font-semibold text-ink leading-tight">
+                                    {member.nick}
+                                  </p>
+                                  <div className="flex items-center gap-2 mt-0.5">
+                                    <span className="text-[11px] text-ink-subtle">{member.gameRole}</span>
+                                    {!member.steamId64 && canEditSteam && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSteamEditMember(member);
+                                        }}
+                                        className="text-[11px] font-medium brand-text hover:underline cursor-pointer"
+                                      >
+                                        + SteamID64
+                                      </button>
+                                    )}
+                                    {st?.status === 'private' && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-[#F59E0B]">
+                                        <Lock className="w-2.5 h-2.5" />
+                                        {copy.privateLabel}
+                                      </span>
+                                    )}
+                                    {st?.status === 'not_found' && (
+                                      <span className="text-[10px] text-red-600 dark:text-[#FCA5A5]">
+                                        {copy.notFoundLabel}
+                                      </span>
+                                    )}
+                                    {st?.status === 'rate_limited' && (
+                                      <span className="text-[10px] text-amber-600 dark:text-[#F59E0B]">
+                                        {copy.rateLimitLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td
+                              className={`py-3 px-2.5 text-right font-mono-tabular text-xs font-semibold whitespace-nowrap ${
+                                hasData ? getPremierColorClass(st.premier) : 'text-ink-subtle'
+                              }`}
+                            >
+                              {hasData ? formatPremierRating(st.premier) : '—'}
+                            </td>
+                            <td
+                              className={`py-3 px-2.5 text-right font-mono-tabular text-xs font-bold whitespace-nowrap ${
+                                hasData ? getLeetifyRatingColorClass(st.leetifyRating) : 'text-ink-subtle'
+                              }`}
+                            >
+                              {hasData ? formatLeetifyRating(st.leetifyRating) : '—'}
+                            </td>
+                            <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                              {hasData ? formatDecimal(st.aim, 1) : '—'}
+                            </td>
+                            <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                              {hasData ? formatDecimal(st.positioning, 1) : '—'}
+                            </td>
+                            <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                              {hasData ? formatDecimal(st.utility, 1) : '—'}
+                            </td>
+                            <td className="py-3 px-2.5 text-right font-mono-tabular text-xs font-semibold text-ink whitespace-nowrap">
+                              {hasData ? formatDecimal(st.kd, 2) : '—'}
+                            </td>
+                            <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                              {hasData ? formatDecimal(st.adr, 1) : '—'}
+                            </td>
+                            <td className="py-3 pl-2.5 pr-5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                              {hasData ? formatPercent(st.winrate, 1) : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                      {teamLeetifyAverages && (
+                        <tr className="bg-inset border-t border-line-strong font-semibold">
+                          <td className="py-3 pl-5 pr-3 text-xs text-ink-muted whitespace-nowrap">
+                            {copy.teamAverage} ({teamLeetifyAverages.count})
                           </td>
                           <td
-                            className={`py-3 px-2.5 text-right font-mono-tabular text-xs font-semibold whitespace-nowrap ${
-                              hasData ? getPremierColorClass(st.premier) : 'text-[#6B7482]'
-                            }`}
+                            className={`py-3 px-2.5 text-right font-mono-tabular text-xs whitespace-nowrap ${getPremierColorClass(
+                              teamLeetifyAverages.premier
+                            )}`}
                           >
-                            {hasData ? formatPremierRating(st.premier) : '—'}
+                            {formatPremierRating(
+                              teamLeetifyAverages.premier !== null
+                                ? Math.round(teamLeetifyAverages.premier)
+                                : null
+                            )}
                           </td>
                           <td
-                            className={`py-3 px-2.5 text-right font-mono-tabular text-xs font-bold whitespace-nowrap ${
-                              hasData
-                                ? getLeetifyRatingColorClass(st.leetifyRating)
-                                : 'text-[#6B7482]'
-                            }`}
+                            className={`py-3 px-2.5 text-right font-mono-tabular text-xs whitespace-nowrap ${getLeetifyRatingColorClass(
+                              teamLeetifyAverages.leetifyRating
+                            )}`}
                           >
-                            {hasData ? formatLeetifyRating(st.leetifyRating) : '—'}
+                            {formatLeetifyRating(teamLeetifyAverages.leetifyRating)}
                           </td>
-                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                            {hasData ? formatDecimal(st.aim, 1) : '—'}
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                            {formatDecimal(teamLeetifyAverages.aim, 1)}
                           </td>
-                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                            {hasData ? formatDecimal(st.positioning, 1) : '—'}
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                            {formatDecimal(teamLeetifyAverages.positioning, 1)}
                           </td>
-                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                            {hasData ? formatDecimal(st.utility, 1) : '—'}
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                            {formatDecimal(teamLeetifyAverages.utility, 1)}
                           </td>
-                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs font-semibold text-[#F4F6F9] whitespace-nowrap">
-                            {hasData ? formatDecimal(st.kd, 2) : '—'}
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                            {formatDecimal(teamLeetifyAverages.kd, 2)}
                           </td>
-                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                            {hasData ? formatDecimal(st.adr, 1) : '—'}
+                          <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                            {formatDecimal(teamLeetifyAverages.adr, 1)}
                           </td>
-                          <td className="py-3 pl-2.5 pr-5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                            {hasData ? formatPercent(st.winrate, 1) : '—'}
+                          <td className="py-3 pl-2.5 pr-5 text-right font-mono-tabular text-xs text-ink whitespace-nowrap">
+                            {formatPercent(teamLeetifyAverages.winrate, 1)}
                           </td>
                         </tr>
-                      );
-                    })}
-
-                    {/* Real average row computed only across loaded public profiles */}
-                    {teamLeetifyAverages && (
-                      <tr className="bg-[#0D0F13]/75 border-t border-white/[0.1] font-semibold">
-                        <td className="py-3 pl-5 pr-3 text-xs text-[#A6B0BF] whitespace-nowrap">
-                          Среднее по команде ({teamLeetifyAverages.count})
-                        </td>
-                        <td
-                          className={`py-3 px-2.5 text-right font-mono-tabular text-xs whitespace-nowrap ${getPremierColorClass(
-                            teamLeetifyAverages.premier
-                          )}`}
-                        >
-                          {formatPremierRating(
-                            teamLeetifyAverages.premier !== null
-                              ? Math.round(teamLeetifyAverages.premier)
-                              : null
-                          )}
-                        </td>
-                        <td
-                          className={`py-3 px-2.5 text-right font-mono-tabular text-xs whitespace-nowrap ${getLeetifyRatingColorClass(
-                            teamLeetifyAverages.leetifyRating
-                          )}`}
-                        >
-                          {formatLeetifyRating(teamLeetifyAverages.leetifyRating)}
-                        </td>
-                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                          {formatDecimal(teamLeetifyAverages.aim, 1)}
-                        </td>
-                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                          {formatDecimal(teamLeetifyAverages.positioning, 1)}
-                        </td>
-                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                          {formatDecimal(teamLeetifyAverages.utility, 1)}
-                        </td>
-                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                          {formatDecimal(teamLeetifyAverages.kd, 2)}
-                        </td>
-                        <td className="py-3 px-2.5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                          {formatDecimal(teamLeetifyAverages.adr, 1)}
-                        </td>
-                        <td className="py-3 pl-2.5 pr-5 text-right font-mono-tabular text-xs text-[#F4F6F9] whitespace-nowrap">
-                          {formatPercent(teamLeetifyAverages.winrate, 1)}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
 
-            <div className="px-5 py-3 border-t border-white/[0.06] bg-[#0D0F13]/50 text-[11px] text-[#747F91] flex flex-wrap items-center justify-between gap-2">
-              <span>
-                K/D и ADR рассчитываются по доступным последним матчам из /v3/profile/matches; Win Rate и рейтинги — из /v3/profile.
-              </span>
-              <span>Кеш: 15 мин · обновление: не чаще 1 раза в минуту</span>
+            <div className="px-5 py-3 border-t border-line bg-inset text-[11px] text-ink-subtle flex flex-wrap items-center justify-between gap-2">
+              <span>Leetify Public CS API · /v3/profile & /v3/profile/matches</span>
+              <span>Cache: 15 min</span>
             </div>
           </SurfaceCard>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <SurfaceCard className="lg:col-span-6 rounded-2xl p-5 sm:p-6 space-y-5">
-              <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-                Сводка команды
-              </h2>
+              <h2 className="font-display text-2xl font-semibold text-ink">{copy.teamSummary}</h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4">
-                  <p className="text-xs text-[#A6B0BF]">Победы</p>
-                  <p className="text-3xl font-bold text-[#22C55E] mt-1 leading-none">
+                <div className="rounded-xl bg-surface-elevated border border-line p-4">
+                  <p className="text-xs text-ink-muted">{t('matches.resultWin')}</p>
+                  <p className="text-3xl font-bold text-emerald-600 dark:text-[#22C55E] mt-1 leading-none">
                     <AnimatedNumber value={completedSummary?.w ?? team.stats.wins} />
                   </p>
                 </div>
-                <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4">
-                  <p className="text-xs text-[#A6B0BF]">Поражения</p>
-                  <p className="text-3xl font-bold text-[#EF4444] mt-1 leading-none">
+                <div className="rounded-xl bg-surface-elevated border border-line p-4">
+                  <p className="text-xs text-ink-muted">{t('matches.resultLoss')}</p>
+                  <p className="text-3xl font-bold text-red-600 dark:text-[#EF4444] mt-1 leading-none">
                     <AnimatedNumber value={completedSummary?.l ?? team.stats.losses} />
                   </p>
                 </div>
-                <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 col-span-2 sm:col-span-1">
-                  <p className="text-xs text-[#A6B0BF]">Винрейт</p>
-                  <p className="text-3xl font-bold text-[#F4F6F9] mt-1 leading-none">
+                <div className="rounded-xl bg-surface-elevated border border-line p-4 col-span-2 sm:col-span-1">
+                  <p className="text-xs text-ink-muted">{t('dash.winrate')}</p>
+                  <p className="text-3xl font-bold text-ink mt-1 leading-none">
                     <AnimatedNumber value={completedSummary?.winrate ?? manualWinRate} suffix="%" />
                   </p>
                 </div>
               </div>
-              <p className="text-xs text-[#A6B0BF] leading-relaxed">
-                {completedSummary
-                  ? `Рассчитано автоматически по ${completedSummary.count} завершённым матчам.`
-                  : 'Завершённых матчей с результатами пока нет — используются значения ручного учёта.'}
+              <p className="text-xs text-ink-muted leading-relaxed">
+                {completedSummary ? copy.autoFromCompleted(completedSummary.count) : copy.manualFallback}
               </p>
             </SurfaceCard>
 
             <SurfaceCard className="lg:col-span-6 rounded-2xl p-5 sm:p-6 space-y-4">
-              <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-                Ручные показатели и турнир
-              </h2>
+              <h2 className="font-display text-2xl font-semibold text-ink">{copy.manualStats}</h2>
               <form onSubmit={handleSaveStats} className="space-y-3">
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="space-y-1">
-                    <label className="text-[11px] text-[#A6B0BF]">Победы</label>
+                    <label className="text-[11px] text-ink-muted">{t('matches.resultWin')}</label>
                     <input
                       type="number"
                       min={0}
                       disabled={!canEditRoster}
                       value={wins}
                       onChange={(e) => setWins(e.target.value)}
-                      className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
+                      className="w-full min-h-[42px] px-3 bg-surface-elevated border border-line rounded-xl text-sm font-mono-tabular text-ink outline-none disabled:opacity-60"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] text-[#A6B0BF]">Поражения</label>
+                    <label className="text-[11px] text-ink-muted">{t('matches.resultLoss')}</label>
                     <input
                       type="number"
                       min={0}
                       disabled={!canEditRoster}
                       value={losses}
                       onChange={(e) => setLosses(e.target.value)}
-                      className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
+                      className="w-full min-h-[42px] px-3 bg-surface-elevated border border-line rounded-xl text-sm font-mono-tabular text-ink outline-none disabled:opacity-60"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] text-[#A6B0BF]">Серия</label>
+                    <label className="text-[11px] text-ink-muted">{copy.streak}</label>
                     <input
                       type="number"
                       disabled={!canEditRoster}
                       value={streak}
                       onChange={(e) => setStreak(e.target.value)}
-                      className="w-full min-h-[42px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none disabled:opacity-60"
+                      className="w-full min-h-[42px] px-3 bg-surface-elevated border border-line rounded-xl text-sm font-mono-tabular text-ink outline-none disabled:opacity-60"
                     />
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] text-[#A6B0BF]">Лига / турнир</label>
+                  <label className="text-[11px] text-ink-muted">{copy.leagueLabel}</label>
                   <input
                     type="text"
                     disabled={!canEditRoster}
                     value={tournamentNote}
                     onChange={(e) => setTournamentNote(e.target.value)}
-                    placeholder="Например: открытые квалификации"
-                    className="w-full min-h-[42px] px-3.5 bg-[#171A21] border border-white/10 rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none disabled:opacity-60"
+                    placeholder={copy.leaguePlaceholder}
+                    className="w-full min-h-[42px] px-3.5 bg-surface-elevated border border-line rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none disabled:opacity-60"
                   />
                 </div>
                 {canEditRoster && (
                   <Button type="submit" variant="primary" size="md" disabled={savingStats}>
-                    {savingStats ? 'Сохранение...' : 'Сохранить'}
+                    {savingStats ? t('common.saving') : t('common.save')}
                   </Button>
                 )}
               </form>
@@ -1486,79 +1929,57 @@ export function TeamSettingsView({
         </div>
       )}
 
-      {/* SUB-TAB: ЗАДАЧИ */}
+      {/* SUB-TAB: TASKS */}
       {subTab === 'tasks' && (
         <TasksPanel
           team={team}
           canManage={canEditRoster}
-          onCreateTask={async (data: {
-            title: string;
-            description: string;
-            category: TaskCategory;
-            assigneeMemberId: string | null;
-            dueDateISO: string | null;
-          }) => {
+          onCreateTask={async (data) => {
             const res = await api.addTask(team.id, data);
             onTeamUpdated(res.team);
-            onToast('Задача создана');
+            onToast(t('app.toast.taskCreated'));
           }}
-          onUpdateTask={async (
-            taskId: string,
-            data: Partial<{
-              title: string;
-              description: string;
-              category: TaskCategory;
-              assigneeMemberId: string | null;
-              dueDateISO: string | null;
-              status: TaskStatus;
-            }>
-          ) => {
+          onUpdateTask={async (taskId, data) => {
             const res = await api.updateTask(team.id, taskId, data);
             onTeamUpdated(res.team);
-            if (data.status) onToast('Статус задачи обновлён');
-            else onToast('Задача обновлена');
+            onToast(t('app.toast.teamSaved'));
           }}
-          onDeleteTask={async (taskId: string) => {
+          onDeleteTask={async (taskId) => {
             const res = await api.deleteTask(team.id, taskId);
             onTeamUpdated(res.team);
-            onToast('Задача удалена');
+            onToast(t('app.toast.taskDeleted'));
           }}
         />
       )}
 
-      {/* SUB-TAB: ПРИГЛАШЕНИЯ */}
+      {/* SUB-TAB: INVITES */}
       {subTab === 'invites' && (
         <SurfaceCard className="rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
             <div className="space-y-0.5">
-              <h2 className="font-display text-2xl font-semibold text-[#F4F6F9] flex items-center gap-2">
+              <h2 className="font-display text-2xl font-semibold text-ink flex items-center gap-2">
                 <Link2 className="w-5 h-5 brand-text" />
-                Приглашения в команду
+                {t('team.invitesTitle')}
               </h2>
-              <p className="text-xs text-[#A6B0BF]">
-                {team.inviteEnabled
-                  ? 'Новые участники могут вступить по текущему коду или ссылке.'
-                  : 'Вступление по коду и ссылкам сейчас отключено.'}
-              </p>
+              <p className="text-xs text-ink-muted">{t('team.invitesSub')}</p>
             </div>
             <span
               className={`text-xs font-semibold px-2.5 py-1 rounded-lg border ${
                 team.inviteEnabled
-                  ? 'text-[#4ADE80] border-[#4ADE80]/30 bg-[#4ADE80]/10'
-                  : 'text-[#FCA5A5] border-[#EF4444]/30 bg-[#EF4444]/10'
+                  ? 'text-emerald-600 dark:text-[#4ADE80] border-emerald-500/30 bg-emerald-500/10'
+                  : 'text-red-600 dark:text-[#FCA5A5] border-red-500/30 bg-red-500/10'
               }`}
             >
-              {team.inviteEnabled ? 'Активны' : 'Отключены'}
+              {team.inviteEnabled ? t('team.invitesActive') : t('team.invitesDisabled')}
             </span>
           </div>
 
           {team.inviteCode ? (
             <div className="space-y-5">
-              {/* Current invite code */}
               <div className="space-y-2">
-                <div className="text-xs font-medium text-[#A6B0BF]">Текущий код приглашения</div>
+                <div className="text-xs font-medium text-ink-muted">{t('team.currentCode')}</div>
                 <div
-                  className={`flex flex-wrap items-center justify-between gap-3 p-4 bg-[#171A21] border border-white/10 rounded-xl transition-opacity ${
+                  className={`flex flex-wrap items-center justify-between gap-3 p-4 bg-surface-elevated border border-line rounded-xl transition-opacity ${
                     team.inviteEnabled ? '' : 'opacity-60'
                   }`}
                 >
@@ -1568,69 +1989,60 @@ export function TeamSettingsView({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() =>
-                      copyValue('inv-code', team.inviteCode!, 'Код приглашения скопирован')
-                    }
+                    onClick={() => copyValue('inv-code', team.inviteCode!, t('app.toast.inviteCopied'))}
                   >
                     {copiedKey === 'inv-code' ? (
-                      <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ADE80]" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
-                    {copiedKey === 'inv-code' ? 'Скопировано' : 'Копировать код'}
+                    {copiedKey === 'inv-code' ? t('common.copied') : t('team.copyCode')}
                   </Button>
                 </div>
               </div>
 
-              {/* Join links */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <div className="text-xs font-medium text-[#A6B0BF]">Ссылка для вступления</div>
+                  <div className="text-xs font-medium text-ink-muted">{t('team.inviteLink')}</div>
                   <div
-                    className={`flex items-center gap-2 p-2.5 pl-3.5 bg-[#171A21] border border-white/10 rounded-xl transition-opacity ${
+                    className={`flex items-center gap-2 p-2.5 pl-3.5 bg-surface-elevated border border-line rounded-xl transition-opacity ${
                       team.inviteEnabled ? '' : 'opacity-60'
                     }`}
                   >
-                    <span className="flex-1 min-w-0 truncate font-mono-tabular text-xs text-[#F4F6F9] select-all">
+                    <span className="flex-1 min-w-0 truncate font-mono-tabular text-xs text-ink select-all">
                       {webInviteLink}
                     </span>
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() =>
-                        copyValue('inv-web', webInviteLink, 'Ссылка для вступления скопирована')
-                      }
+                      onClick={() => copyValue('inv-web', webInviteLink, t('app.toast.inviteCopied'))}
                       className="shrink-0"
                     >
                       {copiedKey === 'inv-web' ? (
-                        <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ADE80]" />
                       ) : (
                         <Copy className="w-3.5 h-3.5 brand-text" />
                       )}
-                      {copiedKey === 'inv-web' ? 'Готово' : 'Копировать ссылку'}
+                      {copiedKey === 'inv-web' ? t('common.done') : t('team.copyLink')}
                     </Button>
                   </div>
                 </div>
 
                 {tgInviteLink && (
                   <div className="space-y-2">
-                    <div className="text-xs font-medium text-[#A6B0BF]">
-                      Ссылка для Telegram Mini App
-                    </div>
+                    <div className="text-xs font-medium text-ink-muted">Telegram Mini App</div>
                     <div
-                      className={`flex items-center gap-2 p-2.5 pl-3.5 bg-[#171A21] border border-white/10 rounded-xl transition-opacity ${
+                      className={`flex items-center gap-2 p-2.5 pl-3.5 bg-surface-elevated border border-line rounded-xl transition-opacity ${
                         team.inviteEnabled ? '' : 'opacity-60'
                       }`}
                     >
-                      <span className="flex-1 min-w-0 truncate font-mono-tabular text-xs text-[#F4F6F9] select-all">
+                      <span className="flex-1 min-w-0 truncate font-mono-tabular text-xs text-ink select-all">
                         {tgInviteLink}
                       </span>
                       <Button
                         variant="primary"
                         size="sm"
-                        onClick={() =>
-                          copyValue('inv-tg', tgInviteLink, 'Telegram Mini App ссылка скопирована')
-                        }
+                        onClick={() => copyValue('inv-tg', tgInviteLink, t('app.toast.inviteCopied'))}
                         className="shrink-0"
                       >
                         {copiedKey === 'inv-tg' ? (
@@ -1638,16 +2050,15 @@ export function TeamSettingsView({
                         ) : (
                           <Send className="w-3.5 h-3.5" />
                         )}
-                        {copiedKey === 'inv-tg' ? 'Готово' : 'Копировать'}
+                        {copiedKey === 'inv-tg' ? t('common.done') : t('common.copy')}
                       </Button>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Manager controls */}
               {isManager ? (
-                <div className="pt-4 border-t border-white/[0.08] space-y-3">
+                <div className="pt-4 border-t border-line space-y-3">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <Button
                       variant="secondary"
@@ -1655,10 +2066,8 @@ export function TeamSettingsView({
                       onClick={handleRotateInvite}
                       disabled={rotatingInvite || togglingInvite}
                     >
-                      <RefreshCw
-                        className={`w-4 h-4 ${rotatingInvite ? 'animate-spin' : ''}`}
-                      />
-                      {rotatingInvite ? 'Генерация...' : 'Сгенерировать новый код'}
+                      <RefreshCw className={`w-4 h-4 ${rotatingInvite ? 'animate-spin' : ''}`} />
+                      {rotatingInvite ? t('common.updating') : t('team.regenerateCode')}
                     </Button>
                     <Button
                       variant={team.inviteEnabled ? 'danger' : 'primary'}
@@ -1672,59 +2081,148 @@ export function TeamSettingsView({
                         <ShieldCheck className="w-4 h-4" />
                       )}
                       {togglingInvite
-                        ? 'Сохранение...'
+                        ? t('common.saving')
                         : team.inviteEnabled
-                          ? 'Отключить приглашения'
-                          : 'Включить приглашения'}
+                          ? t('team.disableInvites')
+                          : t('team.enableInvites')}
                     </Button>
                   </div>
-                  <p className="text-[11px] text-[#6B7482] leading-relaxed">
-                    После генерации нового кода старый код и прежние ссылки перестанут работать.
-                    Игроки, вступившие по приглашению, получают роль «Игрок».
-                  </p>
+                  <p className="text-[11px] text-ink-subtle leading-relaxed">{copy.inviteHint}</p>
                 </div>
               ) : (
-                <div className="pt-3 border-t border-white/[0.08] text-xs text-[#6B7482]">
-                  Вы можете копировать код и ссылки. Генерировать новый код и отключать
-                  приглашения может только менеджер команды.
+                <div className="pt-3 border-t border-line text-xs text-ink-subtle">
+                  {copy.inviteReadonly}
                 </div>
               )}
             </div>
           ) : (
-            <div className="flex items-start gap-3 p-4 rounded-xl bg-[#0D0F13]/80 border border-white/[0.06]">
-              <Lock className="w-4 h-4 text-[#A6B0BF] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-3 p-4 rounded-xl bg-inset border border-line">
+              <Lock className="w-4 h-4 text-ink-muted shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="text-sm font-medium text-[#F4F6F9]">
-                  Доступно только руководству команды
-                </p>
-                <p className="text-xs text-[#A6B0BF] leading-relaxed">
-                  Код приглашения и ссылки для вступления видят менеджер, тренер и капитан команды.
-                </p>
+                <p className="text-sm font-medium text-ink">{copy.inviteRestrictedTitle}</p>
+                <p className="text-xs text-ink-muted leading-relaxed">{copy.inviteRestrictedSub}</p>
               </div>
             </div>
           )}
         </SurfaceCard>
       )}
 
-      {/* SUB-TAB: НАСТРОЙКИ (Telegram Integration) */}
+      {/* SUB-TAB: SETTINGS (Appearance & Language + Telegram Group) */}
       {subTab === 'settings' && (
         <div className="space-y-5">
+          {/* App Preferences (Device Theme & Language) */}
+          <SurfaceCard className="rounded-2xl p-5 sm:p-6 space-y-5">
+            <div className="border-b border-line pb-3">
+              <h2 className="font-display text-xl font-semibold text-ink flex items-center gap-2">
+                <Globe className="w-4 h-4 brand-text" />
+                {t('team.settingsGeneral')}
+              </h2>
+              <p className="text-xs text-ink-muted mt-0.5">{t('team.settingsGeneralSub')}</p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Theme control */}
+              <div className="space-y-2.5">
+                <span className="text-xs font-semibold text-ink-muted block">{t('prefs.theme')}</span>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'auto', label: t('prefs.themeAuto'), icon: Monitor },
+                      { id: 'light', label: t('prefs.themeLight'), icon: Sun },
+                      { id: 'dark', label: t('prefs.themeDark'), icon: Moon },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    const active = themePref === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setThemePref(opt.id)}
+                        className={`min-h-[46px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          active
+                            ? 'brand-soft-bg brand-border brand-text'
+                            : 'bg-surface-elevated border-line text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {themePref === 'auto' && (
+                  <p className="text-[11px] text-ink-subtle">
+                    {systemTheme === 'dark' ? t('prefs.themeNowDark') : t('prefs.themeNowLight')}
+                  </p>
+                )}
+              </div>
+
+              {/* Language control */}
+              <div className="space-y-2.5">
+                <span className="text-xs font-semibold text-ink-muted block">{t('prefs.language')}</span>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setLangPref('auto')}
+                    className={`w-full min-h-[44px] px-3.5 rounded-xl border flex items-center justify-between gap-2 text-left transition-all cursor-pointer ${
+                      langPref === 'auto'
+                        ? 'brand-soft-bg brand-border'
+                        : 'bg-surface-elevated border-line hover:border-line-strong'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold ${langPref === 'auto' ? 'brand-text' : 'text-ink'}`}>
+                        {t('prefs.langAuto')}
+                      </p>
+                      <p className="text-[11px] text-ink-subtle">
+                        {t('prefs.langDetected', { lang: getLangNativeName(deviceLang) })}
+                      </p>
+                    </div>
+                    {langPref === 'auto' && <Check className="w-4 h-4 brand-text shrink-0" />}
+                  </button>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {LANG_OPTIONS.map((opt) => {
+                      const active = langPref === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setLangPref(opt.code)}
+                          className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-1.5 transition-all cursor-pointer ${
+                            active
+                              ? 'brand-soft-bg brand-border brand-text'
+                              : 'bg-surface-elevated border-line text-ink hover:border-line-strong'
+                          }`}
+                        >
+                          <span className="truncate">{opt.nativeName}</span>
+                          <span className="font-mono-tabular text-[10px] opacity-70">{opt.short}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </SurfaceCard>
+
           {/* Telegram Group & Bot Sync */}
           <SurfaceCard className="rounded-2xl p-5 sm:p-6 space-y-4">
-            <div className="border-b border-white/[0.08] pb-3 flex items-center justify-between">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9] flex items-center gap-2">
+            <div className="border-b border-line pb-3 flex items-center justify-between">
+              <h2 className="font-display text-xl font-semibold text-ink flex items-center gap-2">
                 <Send className="w-4 h-4 brand-text" />
-                Telegram-группа и бот
+                {copy.tgGroupTitle}
               </h2>
-              <span className="text-xs text-[#A6B0BF]">
-                {team.telegramGroupId ? 'Привязана' : 'Не привязана'}
+              <span className="text-xs text-ink-muted">
+                {team.telegramGroupId ? copy.linked : copy.unlinked}
               </span>
             </div>
 
             <form onSubmit={handleSaveTelegramGroup} className="space-y-3">
               <div className="space-y-1.5">
-                <label htmlFor="tg-group-id" className="text-xs font-medium text-[#A6B0BF] block">
-                  Chat ID Telegram-группы
+                <label htmlFor="tg-group-id" className="text-xs font-medium text-ink-muted block">
+                  {copy.tgChatId}
                 </label>
                 <input
                   id="tg-group-id"
@@ -1733,13 +2231,13 @@ export function TeamSettingsView({
                   value={tgGroupId}
                   onChange={(e) => setTgGroupId(e.target.value)}
                   placeholder="-1001234567890"
-                  className="w-full min-h-[44px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] placeholder:text-[#6B7482] outline-none disabled:opacity-60"
+                  className="w-full min-h-[44px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink placeholder:text-ink-subtle outline-none disabled:opacity-60"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="tg-group-title" className="text-xs font-medium text-[#A6B0BF] block">
-                  Название группы (для отображения)
+                <label htmlFor="tg-group-title" className="text-xs font-medium text-ink-muted block">
+                  {copy.tgGroupName}
                 </label>
                 <input
                   id="tg-group-title"
@@ -1747,41 +2245,37 @@ export function TeamSettingsView({
                   disabled={!isManager}
                   value={tgGroupTitle}
                   onChange={(e) => setTgGroupTitle(e.target.value)}
-                  placeholder="Название Telegram-группы"
-                  className="w-full min-h-[44px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none disabled:opacity-60"
+                  placeholder={copy.tgGroupName}
+                  className="w-full min-h-[44px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none disabled:opacity-60"
                 />
               </div>
 
               {isManager && (
                 <Button type="submit" variant="secondary" size="md" disabled={savingTg}>
-                  {savingTg ? 'Сохранение...' : 'Сохранить привязку группы'}
+                  {savingTg ? t('common.saving') : copy.saveGroup}
                 </Button>
               )}
             </form>
 
-            <div className="p-3.5 bg-[#0D0F13]/80 border border-white/[0.06] rounded-xl space-y-2">
-              <p className="text-xs text-[#A6B0BF] leading-relaxed">
-                Telegram Bot API не позволяет автоматически получить полный список всех участников
-                обычной группы или супергруппы. Игроки попадают в команду через ссылку-приглашение,
-                кнопку вступления в Mini App или команду регистрации в вашем Python-боте.
-              </p>
+            <div className="p-3.5 bg-inset border border-line rounded-xl space-y-2">
+              <p className="text-xs text-ink-muted leading-relaxed">{copy.tgNote}</p>
               <button
                 type="button"
                 onClick={() => setShowBotApiDocs((v) => !v)}
                 className="text-xs font-semibold brand-text hover:underline cursor-pointer"
               >
-                {showBotApiDocs ? 'Скрыть API для bot.py' : 'Показать эндпоинты для bot.py'}
+                {showBotApiDocs ? copy.hideBotApi : copy.showBotApi}
               </button>
               {showBotApiDocs && (
-                <ul className="text-[11px] font-mono-tabular text-[#A6B0BF] space-y-1 pt-2 border-t border-white/[0.08]">
+                <ul className="text-[11px] font-mono-tabular text-ink-muted space-y-1 pt-2 border-t border-line">
                   <li>GET /api/bot/teams/by-group/:chatId</li>
                   <li>GET /api/bot/teams/{team.id}/summary</li>
                   <li>POST /api/bot/teams/{team.id}/link-group</li>
                   <li>POST /api/bot/teams/{team.id}/members/sync</li>
                   <li>POST /api/bot/teams/{team.id}/matches/:matchId/rsvp</li>
                   <li>GET /api/bot/teams/{team.id}/reminders</li>
-                  <li className="text-[#6B7482] font-sans pt-1">
-                    Заголовок: X-Bot-Api-Key (переменная BOT_API_KEY на сервере).
+                  <li className="text-ink-subtle font-sans pt-1">
+                    Header: X-Bot-Api-Key (BOT_API_KEY)
                   </li>
                 </ul>
               )}
@@ -1793,15 +2287,15 @@ export function TeamSettingsView({
       {/* Add Member Modal */}
       {isAddMemberOpen && (
         <ModalSheet
-          title="Добавить игрока"
+          title={copy.addPlayer}
           titleId="settings-add-member-title"
           maxWidthClass="sm:max-w-sm"
           onClose={() => setIsAddMemberOpen(false)}
         >
           <form onSubmit={handleAddMember} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="sm-nick" className="text-xs font-medium text-[#A6B0BF] block">
-                Никнейм
+              <label htmlFor="sm-nick" className="text-xs font-medium text-ink-muted block">
+                {t('profile.nickname')}
               </label>
               <input
                 id="sm-nick"
@@ -1809,15 +2303,15 @@ export function TeamSettingsView({
                 value={newNick}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setNewNick(e.target.value)}
-                placeholder="Ник игрока"
+                placeholder={t('profile.nicknamePlaceholder')}
                 maxLength={24}
-                className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none"
+                className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="sm-tg" className="text-xs font-medium text-[#A6B0BF] block">
-                Telegram username (необязательно)
+              <label htmlFor="sm-tg" className="text-xs font-medium text-ink-muted block">
+                Telegram username ({t('common.optional')})
               </label>
               <input
                 id="sm-tg"
@@ -1826,13 +2320,13 @@ export function TeamSettingsView({
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setNewTgUsername(e.target.value)}
                 placeholder="@username"
-                className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none"
+                className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink outline-none"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="sm-steam" className="text-xs font-medium text-[#A6B0BF] block">
-                SteamID64 (необязательно, для Leetify)
+              <label htmlFor="sm-steam" className="text-xs font-medium text-ink-muted block">
+                SteamID64 ({t('common.optional')})
               </label>
               <input
                 id="sm-steam"
@@ -1841,21 +2335,21 @@ export function TeamSettingsView({
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setNewSteamId64(e.target.value)}
                 placeholder="76561198000000000"
-                className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] placeholder:text-[#6B7482] outline-none"
+                className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink placeholder:text-ink-subtle outline-none"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="sm-game-role" className="text-xs font-medium text-[#A6B0BF] block">
-                  Игровая роль
+                <label htmlFor="sm-game-role" className="text-xs font-medium text-ink-muted block">
+                  {t('team.gameRole')}
                 </label>
                 <select
                   id="sm-game-role"
                   value={newGameRole}
                   onFocus={scrollFieldIntoView}
                   onChange={(e) => setNewGameRole(e.target.value)}
-                  className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm text-[#F4F6F9] outline-none"
+                  className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line rounded-xl text-sm text-ink outline-none"
                 >
                   {PLAYER_ROLES.map((r) => (
                     <option key={r} value={r}>
@@ -1865,38 +2359,38 @@ export function TeamSettingsView({
                 </select>
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="sm-squad" className="text-xs font-medium text-[#A6B0BF] block">
-                  Состав
+                <label htmlFor="sm-squad" className="text-xs font-medium text-ink-muted block">
+                  {t('team.tabRoster')}
                 </label>
                 <select
                   id="sm-squad"
                   value={newSquad}
                   onFocus={scrollFieldIntoView}
                   onChange={(e) => setNewSquad(e.target.value as 'main' | 'bench')}
-                  className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm text-[#F4F6F9] outline-none"
+                  className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line rounded-xl text-sm text-ink outline-none"
                 >
-                  <option value="bench">Запас</option>
-                  <option value="main">Основа</option>
+                  <option value="bench">{copy.benchSquad}</option>
+                  <option value="main">{copy.mainSquad}</option>
                 </select>
               </div>
             </div>
 
             {isManager && (
               <div className="space-y-1.5">
-                <label htmlFor="sm-team-role" className="text-xs font-medium text-[#A6B0BF] block">
-                  Роль доступа
+                <label htmlFor="sm-team-role" className="text-xs font-medium text-ink-muted block">
+                  {t('team.roleInTeam')}
                 </label>
                 <select
                   id="sm-team-role"
                   value={newTeamRole}
                   onFocus={scrollFieldIntoView}
                   onChange={(e) => setNewTeamRole(e.target.value as TeamRole)}
-                  className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 rounded-xl text-sm text-[#F4F6F9] outline-none"
+                  className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line rounded-xl text-sm text-ink outline-none"
                 >
-                  <option value="player">Игрок</option>
-                  <option value="captain">Капитан</option>
-                  <option value="coach">Тренер</option>
-                  <option value="manager">Менеджер</option>
+                  <option value="player">{t('role.player')}</option>
+                  <option value="captain">{t('role.captain')}</option>
+                  <option value="coach">{t('role.coach')}</option>
+                  <option value="manager">{t('role.manager')}</option>
                 </select>
               </div>
             )}
@@ -1908,10 +2402,10 @@ export function TeamSettingsView({
                 onClick={() => setIsAddMemberOpen(false)}
                 className="flex-1"
               >
-                Отмена
+                {t('common.cancel')}
               </Button>
               <Button type="submit" variant="primary" size="lg" className="flex-1">
-                Добавить
+                {t('common.add')}
               </Button>
             </div>
           </form>

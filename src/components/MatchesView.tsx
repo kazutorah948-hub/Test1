@@ -24,7 +24,6 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import {
-  MATCH_TYPE_LABELS,
   PLAYER_ROLES,
   type CS2MapId,
   type MapEntry,
@@ -40,6 +39,7 @@ import {
 } from '../types';
 import { formatRussianDate } from '../lib/storage';
 import { compressLogoFile } from '../lib/imageUpload';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
 import { OpponentProfileModal } from './OpponentProfileModal';
 import { TeamLogo } from './TeamLogo';
@@ -66,6 +66,15 @@ const EVENT_TYPE_DOT_CLASS: Record<MatchType, string> = {
 };
 
 const EVENT_TYPE_TEXT_CLASS: Record<MatchType, string> = {
+  official: 'text-amber-600 dark:text-[#FCD34D]',
+  tournament: 'text-amber-700 dark:text-[#FDE047]',
+  prac: 'brand-text',
+  training: 'text-sky-600 dark:text-[#7DD3FC]',
+  demo_review: 'text-violet-600 dark:text-[#C4B5FD]',
+  meeting: 'text-slate-600 dark:text-[#CBD5E1]',
+};
+
+const EVENT_TYPE_TEXT_ON_DARK: Record<MatchType, string> = {
   official: 'text-[#FCD34D]',
   tournament: 'text-[#FDE047]',
   prac: 'brand-text',
@@ -73,8 +82,6 @@ const EVENT_TYPE_TEXT_CLASS: Record<MatchType, string> = {
   demo_review: 'text-[#C4B5FD]',
   meeting: 'text-[#CBD5E1]',
 };
-
-const WEEKDAY_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 type CalendarViewMode = 'week' | 'month' | 'list';
 
@@ -111,13 +118,6 @@ interface MatchesViewProps {
   onOpenAddModal: () => void;
 }
 
-const RSVP_LABELS: Record<RsvpStatus, string> = {
-  ready: 'Готов',
-  late: 'Опоздаю',
-  out: 'Не смогу',
-  pending: 'Ожидается',
-};
-
 function isVersusEvent(type: MatchType): boolean {
   return type === 'prac' || type === 'official' || type === 'tournament';
 }
@@ -131,16 +131,28 @@ function getCountByStatus(
     .length;
 }
 
-function getStatusColorClass(status: RsvpStatus): string {
+function getStatusColorClass(status: RsvpStatus, onDark = false): string {
+  if (onDark) {
+    switch (status) {
+      case 'ready':
+        return 'text-[#4ADE80]';
+      case 'late':
+        return 'text-[#FCD34D]';
+      case 'out':
+        return 'text-[#FCA5A5]';
+      default:
+        return 'text-[#838FA3]';
+    }
+  }
   switch (status) {
     case 'ready':
-      return 'text-[#4ADE80]';
+      return 'text-emerald-600 dark:text-[#4ADE80]';
     case 'late':
-      return 'text-[#FCD34D]';
+      return 'text-amber-600 dark:text-[#FCD34D]';
     case 'out':
-      return 'text-[#FCA5A5]';
+      return 'text-red-600 dark:text-[#FCA5A5]';
     default:
-      return 'text-[#838FA3]';
+      return 'text-ink-subtle';
   }
 }
 
@@ -152,28 +164,10 @@ function toISODate(d: Date): string {
 
 function getStartOfWeekMonday(d: Date): Date {
   const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const day = copy.getDay(); // 0=Sun, 1=Mon
+  const day = copy.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   copy.setDate(copy.getDate() + diff);
   return copy;
-}
-
-function formatCountdown(match: MatchItem): string | null {
-  if (match.status === 'completed') return null;
-  const [y, m, d] = match.dateISO.split('-').map(Number);
-  const [hh, mm] = (match.time || '20:00').split(':').map(Number);
-  const target = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0).getTime();
-  const diffMs = target - Date.now();
-  if (!Number.isFinite(diffMs)) return null;
-  if (diffMs < -2 * 3_600_000) return 'Прошло';
-  if (diffMs <= 0) return 'Идёт сейчас';
-  const totalMin = Math.floor(diffMs / 60_000);
-  const days = Math.floor(totalMin / 1440);
-  const hours = Math.floor((totalMin % 1440) / 60);
-  const mins = totalMin % 60;
-  if (days >= 1) return `Через ${days} д ${hours} ч`;
-  if (hours >= 1) return `Через ${hours} ч ${mins} мин`;
-  return `Через ${Math.max(1, mins)} мин`;
 }
 
 function getEventDotClass(match: MatchItem): string {
@@ -214,11 +208,224 @@ export function MatchesView({
   onCloseAddModal,
   onOpenAddModal,
 }: MatchesViewProps) {
+  const { t, lang, locale } = usePreferences();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+
+  const matchTypeLabel = (mt: MatchType): string => {
+    switch (mt) {
+      case 'official':
+        return t('matchType.official');
+      case 'tournament':
+        return lang === 'en' ? 'Tournament' : lang === 'de' ? 'Turnier' : lang === 'uk' ? 'Турнір' : 'Турнир';
+      case 'training':
+        return lang === 'en' ? 'Training' : lang === 'de' ? 'Training' : lang === 'uk' ? 'Тренування' : 'Тренировка';
+      case 'demo_review':
+        return t('matchType.demo_review');
+      case 'meeting':
+        return lang === 'en' ? 'Meeting' : lang === 'de' ? 'Meeting' : lang === 'uk' ? 'Збори' : 'Собрание';
+      default:
+        return t('matchType.pracc');
+    }
+  };
+
+  const rsvpLabels: Record<RsvpStatus, string> = useMemo(
+    () => ({
+      ready: t('rsvp.ready'),
+      late: t('rsvp.maybe'),
+      out: t('rsvp.absent'),
+      pending: t('rsvp.pending'),
+    }),
+    [t]
+  );
+
+  const copy = useMemo(() => {
+    if (lang === 'en') {
+      return {
+        freeDay: 'Free',
+        resetDate: 'Reset date',
+        managerPanel: 'Manager panel',
+        remindTelegram: 'Remind in Telegram',
+        tapToCycle: 'Tap to toggle',
+        bench: 'Bench',
+        noBench: 'No bench players yet.',
+        subBtn: 'Sub',
+        subTitle: 'Substitute player',
+        subPrompt: 'Select a bench player to replace',
+        newBench: 'New bench player',
+        editResult: 'Edit result / notes',
+        noteStatus: 'Note / status',
+        playedMaps: 'Played maps',
+        playedMapsHint: 'Played maps (for map pool analytics)',
+        addMap: '+ Map',
+        eventNote: 'Event note',
+        eventNotePlaceholder: 'Summary, server/stream link, training focus...',
+        opponentLogo: 'Opponent logo',
+        upload: 'Upload',
+        remove: 'Remove',
+        mapsOrEvent: 'Maps / tournament',
+        mapOrTopic: 'Map / topic',
+        statusLabel: 'Event status',
+        outcomeLabel: 'Outcome',
+        resetFilters: 'Reset filters',
+        noFiltered: 'No events match the selected filters.',
+        reminderTitle: 'Chat reminder',
+        copyForTg: 'Copy for Telegram',
+        passed: 'Ended',
+        readyShort: 'ready',
+        eventName: 'Event title',
+        eventPlaceholder: 'e.g. Mirage CT-side review',
+        errOpponent: 'Enter opponent name',
+        errEvent: 'Enter event title',
+        errBenchNick: 'Enter bench player nickname',
+        selectedDay: 'Selected day',
+      };
+    }
+    if (lang === 'uk') {
+      return {
+        freeDay: 'Вільно',
+        resetDate: 'Скинути дату',
+        managerPanel: 'Панель менеджера',
+        remindTelegram: 'Нагадати в Telegram',
+        tapToCycle: 'Натисніть для зміни',
+        bench: 'Запасні',
+        noBench: 'На лавці поки немає гравців.',
+        subBtn: 'Заміна',
+        subTitle: 'Заміна гравця',
+        subPrompt: 'Оберіть гравця запасу замість',
+        newBench: 'Новий запасний',
+        editResult: 'Змінити результат / нотатку',
+        noteStatus: 'Нотатка / статус',
+        playedMaps: 'Зіграні карти',
+        playedMapsHint: 'Зіграні карти (для аналітики маппулу)',
+        addMap: '+ Карта',
+        eventNote: 'Нотатка до події',
+        eventNotePlaceholder: 'Підсумки, посилання на сервер/стрім, фокус...',
+        opponentLogo: 'Логотип суперника',
+        upload: 'Завантажити',
+        remove: 'Прибрати',
+        mapsOrEvent: 'Карти / турнір',
+        mapOrTopic: 'Карта / тема',
+        statusLabel: 'Статус події',
+        outcomeLabel: 'Підсумок',
+        resetFilters: 'Скинути фільтри',
+        noFiltered: 'За обраними фільтрами подій не знайдено.',
+        reminderTitle: 'Нагадування у чат',
+        copyForTg: 'Скопіювати для Telegram',
+        passed: 'Минуло',
+        readyShort: 'готові',
+        eventName: 'Назва події',
+        eventPlaceholder: 'Наприклад: Розбір CT-сайду Mirage',
+        errOpponent: 'Вкажіть назву суперника',
+        errEvent: 'Вкажіть назву події',
+        errBenchNick: 'Введіть нік запасного гравця',
+        selectedDay: 'Обраний день',
+      };
+    }
+    if (lang === 'de') {
+      return {
+        freeDay: 'Frei',
+        resetDate: 'Datum zurücksetzen',
+        managerPanel: 'Manager-Panel',
+        remindTelegram: 'In Telegram erinnern',
+        tapToCycle: 'Tippen zum Wechseln',
+        bench: 'Bank',
+        noBench: 'Noch keine Ersatzspieler.',
+        subBtn: 'Wechsel',
+        subTitle: 'Spieler wechseln',
+        subPrompt: 'Ersatzspieler wählen statt',
+        newBench: 'Neuer Ersatzspieler',
+        editResult: 'Ergebnis / Notiz bearbeiten',
+        noteStatus: 'Notiz / Status',
+        playedMaps: 'Gespielte Maps',
+        playedMapsHint: 'Gespielte Maps (für Map-Pool-Analyse)',
+        addMap: '+ Map',
+        eventNote: 'Event-Notiz',
+        eventNotePlaceholder: 'Zusammenfassung, Server-/Stream-Link, Fokus...',
+        opponentLogo: 'Gegner-Logo',
+        upload: 'Hochladen',
+        remove: 'Entfernen',
+        mapsOrEvent: 'Maps / Turnier',
+        mapOrTopic: 'Map / Thema',
+        statusLabel: 'Event-Status',
+        outcomeLabel: 'Ergebnis',
+        resetFilters: 'Filter zurücksetzen',
+        noFiltered: 'Keine Events für die gewählten Filter.',
+        reminderTitle: 'Chat-Erinnerung',
+        copyForTg: 'Für Telegram kopieren',
+        passed: 'Beendet',
+        readyShort: 'bereit',
+        eventName: 'Event-Titel',
+        eventPlaceholder: 'z. B. Mirage CT-Side Review',
+        errOpponent: 'Gegnername eingeben',
+        errEvent: 'Event-Titel eingeben',
+        errBenchNick: 'Nickname des Ersatzspielers eingeben',
+        selectedDay: 'Gewählter Tag',
+      };
+    }
+    return {
+      freeDay: 'Свободно',
+      resetDate: 'Сбросить дату',
+      managerPanel: 'Панель менеджера',
+      remindTelegram: 'Напомнить в Telegram',
+      tapToCycle: 'Нажмите для смены',
+      bench: 'Запасные',
+      noBench: 'На скамейке пока нет игроков.',
+      subBtn: 'Замена',
+      subTitle: 'Замена игрока',
+      subPrompt: 'Выберите игрока со скамейки вместо',
+      newBench: 'Новый запасной',
+      editResult: 'Изменить результат / заметку',
+      noteStatus: 'Заметка / статус',
+      playedMaps: 'Сыгранные карты',
+      playedMapsHint: 'Сыгранные карты (для аналитики маппула)',
+      addMap: '+ Карта',
+      eventNote: 'Заметка к событию',
+      eventNotePlaceholder: 'Итоги, ссылка на сервер/стрим, фокус тренировки...',
+      opponentLogo: 'Логотип соперника',
+      upload: 'Загрузить',
+      remove: 'Убрать',
+      mapsOrEvent: 'Карты / турнир',
+      mapOrTopic: 'Карта / тема',
+      statusLabel: 'Статус события',
+      outcomeLabel: 'Исход',
+      resetFilters: 'Сбросить фильтры',
+      noFiltered: 'По выбранным фильтрам события не найдены.',
+      reminderTitle: 'Напоминание в чат',
+      copyForTg: 'Скопировать для Telegram',
+      passed: 'Прошло',
+      readyShort: 'готовы',
+      eventName: 'Название события',
+      eventPlaceholder: 'Например: Разбор CT-сайда Mirage',
+      errOpponent: 'Укажите название соперника',
+      errEvent: 'Укажите название события',
+      errBenchNick: 'Введите ник запасного игрока',
+      selectedDay: 'Выбранный день',
+    };
+  }, [lang]);
+
+  const formatCountdown = (match: MatchItem): string | null => {
+    if (match.status === 'completed') return null;
+    const [y, m, d] = match.dateISO.split('-').map(Number);
+    const [hh, mm] = (match.time || '20:00').split(':').map(Number);
+    const target = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0).getTime();
+    const diffMs = target - Date.now();
+    if (!Number.isFinite(diffMs)) return null;
+    if (diffMs < -2 * 3_600_000) return copy.passed;
+    if (diffMs <= 0) return t('dash.started');
+    const totalMin = Math.floor(diffMs / 60_000);
+    const days = Math.floor(totalMin / 1440);
+    const hours = Math.floor((totalMin % 1440) / 60);
+    const mins = totalMin % 60;
+    if (days >= 1) return t('dash.startsIn', { time: t('dash.countdownD', { d: days, h: hours }) });
+    if (hours >= 1) return t('dash.startsIn', { time: t('dash.countdownH', { h: hours, m: mins }) });
+    return t('dash.startsIn', { time: t('dash.countdownM', { m: Math.max(1, mins) }) });
+  };
 
   // Calendar mode & navigation
   const [calendarMode, setCalendarMode] = useState<CalendarViewMode>('week');
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
+  const todayISO = useMemo(() => toISODate(new Date()), []);
+  const [mobileSelectedDayISO, setMobileSelectedDayISO] = useState<string>(() => toISODate(new Date()));
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'completed'>('all');
@@ -265,7 +472,14 @@ export function MatchesView({
   const [isReminderOpen, setIsReminderOpen] = useState(false);
   const [reminderCopied, setReminderCopied] = useState(false);
 
-  const todayISO = useMemo(() => toISODate(new Date()), []);
+  const weekdayShort = useMemo(() => {
+    const baseMonday = new Date(2024, 0, 1); // Monday Jan 1, 2024
+    return Array.from({ length: 7 }).map((_, idx) => {
+      const d = new Date(baseMonday);
+      d.setDate(baseMonday.getDate() + idx);
+      return d.toLocaleDateString(locale, { weekday: 'short' }).replace('.', '');
+    });
+  }, [locale]);
 
   const filteredMatches = useMemo(() => {
     return matches.filter((m) => {
@@ -277,7 +491,6 @@ export function MatchesView({
     });
   }, [matches, statusFilter, typeFilter, dateFilter]);
 
-  // Calendar event map (filtered by type/status so dots match active filters)
   const calendarMatchesByDate = useMemo(() => {
     const map: Record<string, MatchItem[]> = {};
     for (const m of matches) {
@@ -293,7 +506,6 @@ export function MatchesView({
     return map;
   }, [matches, statusFilter, typeFilter]);
 
-  // Week grid (7 days starting Monday)
   const weekDays = useMemo(() => {
     const start = getStartOfWeekMonday(cursorDate);
     return Array.from({ length: 7 }).map((_, idx) => {
@@ -303,14 +515,18 @@ export function MatchesView({
       return {
         iso,
         day: d.getDate(),
-        weekday: WEEKDAY_SHORT[idx],
+        weekday: weekdayShort[idx],
         isToday: iso === todayISO,
-        monthShort: d.toLocaleDateString('ru-RU', { month: 'short' }).replace('.', ''),
+        monthShort: d.toLocaleDateString(locale, { month: 'short' }).replace('.', ''),
       };
     });
-  }, [cursorDate, todayISO]);
+  }, [cursorDate, todayISO, weekdayShort, locale]);
 
-  // Month grid (Mon..Sun rows covering full month)
+  // Keep mobile selected day within the visible week
+  const activeMobileDayISO = weekDays.some((d) => d.iso === mobileSelectedDayISO)
+    ? mobileSelectedDayISO
+    : weekDays.find((d) => d.isToday)?.iso ?? weekDays[0]?.iso ?? todayISO;
+
   const monthGrid = useMemo(() => {
     const year = cursorDate.getFullYear();
     const month = cursorDate.getMonth();
@@ -344,8 +560,8 @@ export function MatchesView({
       }
       return `${first.day} ${first.monthShort} – ${last.day} ${last.monthShort}`;
     }
-    return cursorDate.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
-  }, [calendarMode, weekDays, cursorDate]);
+    return cursorDate.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+  }, [calendarMode, weekDays, cursorDate, locale]);
 
   const shiftCalendar = (dir: -1 | 1) => {
     setCursorDate((prev) => {
@@ -432,7 +648,7 @@ export function MatchesView({
       const compressed = await compressLogoFile(file);
       setOpponentLogoUrl(compressed);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Ошибка загрузки логотипа');
+      setFormError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       e.target.value = '';
     }
@@ -442,9 +658,7 @@ export function MatchesView({
     e.preventDefault();
     const cleanOpponent = opponent.trim();
     if (!cleanOpponent) {
-      setFormError(
-        isVersusEvent(type) ? 'Укажите название соперника' : 'Укажите название события'
-      );
+      setFormError(isVersusEvent(type) ? copy.errOpponent : copy.errEvent);
       return;
     }
     const logoTrimmed = opponentLogoUrl.trim();
@@ -454,7 +668,7 @@ export function MatchesView({
       time: time || '20:00',
       format,
       type,
-      mapLabel: mapLabel.trim() || (isVersusEvent(type) ? 'Уточняется' : '—'),
+      mapLabel: mapLabel.trim() || (isVersusEvent(type) ? 'TBD' : '—'),
       opponentLogoUrl: isVersusEvent(type) && logoTrimmed ? logoTrimmed : null,
       notes: notes.trim(),
     });
@@ -470,7 +684,7 @@ export function MatchesView({
     e.preventDefault();
     const cleaned = benchNick.trim();
     if (!cleaned) {
-      setBenchError('Введите ник запасного игрока');
+      setBenchError(copy.errBenchNick);
       return;
     }
     onAddBenchPlayer(cleaned, benchRole);
@@ -498,59 +712,59 @@ export function MatchesView({
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F4F6F9] tracking-tight leading-none">
-            Матчи и календарь
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-ink tracking-tight leading-none">
+            {t('matches.title')}
           </h1>
-          <p className="text-xs sm:text-sm text-[#B3BDCB]">
-            Предстоящих:{' '}
-            <strong className="font-mono-tabular text-[#F4F6F9]">{upcomingCount}</strong>
-            <span aria-hidden="true" className="mx-2 text-[#6E7A8C]">
+          <p className="text-xs sm:text-sm text-ink-muted">
+            {t('matches.upcoming')}:{' '}
+            <strong className="font-mono-tabular text-ink">{upcomingCount}</strong>
+            <span aria-hidden="true" className="mx-2 text-ink-subtle">
               ·
             </span>
-            Завершённых:{' '}
-            <strong className="font-mono-tabular text-[#F4F6F9]">{completedCount}</strong>
+            {t('matches.completed')}:{' '}
+            <strong className="font-mono-tabular text-ink">{completedCount}</strong>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div
-            className="inline-flex items-center p-1 rounded-xl bg-[#111318] border border-white/[0.08]"
+            className="inline-flex items-center p-1 rounded-xl bg-surface border border-line"
             role="tablist"
-            aria-label="Режим интерфейса"
+            aria-label={t('team.roleInTeam')}
           >
             <button
               type="button"
               role="tab"
               aria-selected={userMode === 'player'}
               onClick={() => onChangeUserMode('player')}
-              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 userMode === 'player'
                   ? 'brand-bg'
-                  : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
-              Игрок
+              {t('common.player')}
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={userMode === 'manager'}
               onClick={() => onChangeUserMode('manager')}
-              className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 userMode === 'manager'
                   ? 'brand-bg'
-                  : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              Менеджер
+              {t('common.manager')}
             </button>
           </div>
 
           {canManageMatches && (
             <Button variant="primary" size="md" onClick={onOpenAddModal}>
               <Plus className="w-4 h-4" />
-              Добавить событие
+              {t('matches.newEvent')}
             </Button>
           )}
         </div>
@@ -560,22 +774,22 @@ export function MatchesView({
       {!featuredMatch ? (
         <SurfaceCard className="rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
-            <div className="w-11 h-11 rounded-xl bg-[#171A21] border border-white/10 flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-surface-elevated border border-line flex items-center justify-center shrink-0">
               <CalendarDays className="w-5 h-5 brand-text" />
             </div>
             <div className="space-y-1">
-              <h2 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-                Календарь пока пуст
+              <h2 className="font-display text-2xl font-semibold text-ink">
+                {t('matches.noUpcoming')}
               </h2>
-              <p className="text-sm text-[#B3BDCB]">
-                Добавьте матч, тренировку, прак, разбор демки или командное собрание.
+              <p className="text-sm text-ink-muted">
+                {t('matches.noUpcomingSub')}
               </p>
             </div>
           </div>
           {canManageMatches && (
             <Button variant="primary" size="md" onClick={onOpenAddModal}>
               <Plus className="w-4 h-4" />
-              Добавить событие
+              {t('matches.newEvent')}
             </Button>
           )}
         </SurfaceCard>
@@ -586,15 +800,15 @@ export function MatchesView({
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <div
-                  className="inline-flex items-center p-1 rounded-xl bg-[#0D0F13] border border-white/[0.08]"
+                  className="inline-flex items-center p-1 rounded-xl bg-inset border border-line"
                   role="tablist"
-                  aria-label="Режим календаря"
+                  aria-label={t('matches.title')}
                 >
                   {(
                     [
-                      { id: 'week', label: 'Неделя', icon: Calendar },
-                      { id: 'month', label: 'Месяц', icon: LayoutGrid },
-                      { id: 'list', label: 'Список', icon: List },
+                      { id: 'week', label: t('matches.viewWeek'), icon: Calendar },
+                      { id: 'month', label: t('matches.viewMonth'), icon: LayoutGrid },
+                      { id: 'list', label: t('matches.viewList'), icon: List },
                     ] as const
                   ).map((m) => {
                     const Icon = m.icon;
@@ -606,10 +820,8 @@ export function MatchesView({
                         role="tab"
                         aria-selected={active}
                         onClick={() => setCalendarMode(m.id)}
-                        className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'brand-bg'
-                            : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+                        className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          active ? 'brand-bg' : 'text-ink-muted hover:text-ink'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5" />
@@ -624,19 +836,19 @@ export function MatchesView({
                     <button
                       type="button"
                       onClick={() => shiftCalendar(-1)}
-                      aria-label="Предыдущий период"
-                      className="w-8 h-8 rounded-lg bg-[#171A21] border border-white/10 hover:border-white/25 flex items-center justify-center text-[#B3BDCB] hover:text-[#F4F6F9] cursor-pointer"
+                      aria-label={t('matches.prevPeriod')}
+                      className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-surface-elevated border border-line hover:border-line-strong flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
-                    <span className="text-xs sm:text-sm font-semibold text-[#F4F6F9] min-w-[126px] text-center capitalize">
+                    <span className="text-xs sm:text-sm font-semibold text-ink min-w-[116px] text-center capitalize">
                       {calendarTitle}
                     </span>
                     <button
                       type="button"
                       onClick={() => shiftCalendar(1)}
-                      aria-label="Следующий период"
-                      className="w-8 h-8 rounded-lg bg-[#171A21] border border-white/10 hover:border-white/25 flex items-center justify-center text-[#B3BDCB] hover:text-[#F4F6F9] cursor-pointer"
+                      aria-label={t('matches.nextPeriod')}
+                      className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-surface-elevated border border-line hover:border-line-strong flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
@@ -644,11 +856,12 @@ export function MatchesView({
                       type="button"
                       onClick={() => {
                         setCursorDate(new Date());
+                        setMobileSelectedDayISO(todayISO);
                         setDateFilter(null);
                       }}
-                      className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium text-[#B3BDCB] hover:text-[#F4F6F9] hover:bg-white/[0.05] cursor-pointer"
+                      className="min-h-[34px] px-2.5 rounded-lg text-[11px] font-medium text-ink-muted hover:text-ink hover:bg-hover cursor-pointer"
                     >
-                      Сегодня
+                      {t('matches.todayBtn')}
                     </button>
                   </div>
                 )}
@@ -662,128 +875,248 @@ export function MatchesView({
                     onClick={() => setDateFilter(null)}
                     className="text-xs font-medium brand-text hover:underline cursor-pointer mr-1"
                   >
-                    Сбросить дату ({formatRussianDate(dateFilter)})
+                    {copy.resetDate} ({formatRussianDate(dateFilter)})
                   </button>
                 )}
                 <select
-                  aria-label="Фильтр по типу события"
+                  aria-label={t('matches.eventType')}
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value as 'all' | MatchType)}
-                  className="min-h-[34px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-lg text-xs font-medium text-[#F4F6F9] outline-none cursor-pointer"
+                  className="min-h-[38px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-lg text-xs font-medium text-ink outline-none cursor-pointer"
                 >
-                  <option value="all">Все типы событий</option>
-                  {ALL_EVENT_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {MATCH_TYPE_LABELS[t]}
+                  <option value="all">{t('matches.filterAllTypes')}</option>
+                  {ALL_EVENT_TYPES.map((tItem) => (
+                    <option key={tItem} value={tItem}>
+                      {matchTypeLabel(tItem)}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
 
-            {/* Week Calendar Grid */}
+            {/* Week Calendar: Mobile 7-day thumb strip (<sm) + Desktop 7-column grid (sm+) */}
             {calendarMode === 'week' && (
-              <div className="grid grid-cols-1 sm:grid-cols-7 gap-2">
-                {weekDays.map((day) => {
-                  const events = calendarMatchesByDate[day.iso] ?? [];
-                  const isActiveDate = dateFilter === day.iso;
-                  return (
-                    <div
-                      key={day.iso}
-                      className={`rounded-xl border p-2.5 min-h-[104px] flex flex-col gap-2 transition-colors ${
-                        isActiveDate
-                          ? 'brand-soft-bg brand-border'
-                          : day.isToday
-                            ? 'bg-[#171A21] border-white/25'
-                            : 'bg-[#0D0F13]/80 border-white/[0.06]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
+              <>
+                {/* Mobile Compact 7-day Strip */}
+                <div className="sm:hidden space-y-3">
+                  <div className="grid grid-cols-7 gap-1">
+                    {weekDays.map((day) => {
+                      const events = calendarMatchesByDate[day.iso] ?? [];
+                      const isSelected = activeMobileDayISO === day.iso;
+                      return (
                         <button
+                          key={day.iso}
                           type="button"
-                          onClick={() =>
-                            setDateFilter((prev) => (prev === day.iso ? null : day.iso))
-                          }
-                          className="flex items-baseline gap-1.5 cursor-pointer"
+                          onClick={() => {
+                            setMobileSelectedDayISO(day.iso);
+                            if (events[0]) onSelectMatch(events[0].id);
+                          }}
+                          className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                            isSelected
+                              ? 'brand-soft-bg brand-border'
+                              : day.isToday
+                                ? 'bg-surface-elevated border-line-strong'
+                                : 'bg-inset border-line'
+                          }`}
                         >
-                          <span className="text-[11px] uppercase text-[#838FA3] font-medium">
+                          <span className="text-[10px] uppercase text-ink-subtle font-medium">
                             {day.weekday}
                           </span>
                           <span
-                            className={`font-mono-tabular text-sm font-bold ${
-                              day.isToday ? 'brand-text' : 'text-[#F4F6F9]'
+                            className={`font-mono-tabular text-sm font-bold leading-none ${
+                              day.isToday || isSelected ? 'brand-text' : 'text-ink'
                             }`}
                           >
                             {day.day}
                           </span>
+                          <div className="flex items-center gap-0.5 h-1.5">
+                            {events.slice(0, 3).map((ev) => (
+                              <span
+                                key={ev.id}
+                                className={`w-1.5 h-1.5 rounded-full ${getEventDotClass(ev)}`}
+                              />
+                            ))}
+                          </div>
                         </button>
-                        {canManageMatches && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenAddForDate(day.iso)}
-                            aria-label={`Добавить событие на ${day.iso}`}
-                            className="p-0.5 rounded text-[#838FA3] hover:text-[#F4F6F9] hover:bg-white/[0.08] cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+                      );
+                    })}
+                  </div>
 
-                      {events.length === 0 ? (
-                        <span className="text-[11px] text-[#566070] mt-auto">Свободно</span>
-                      ) : (
-                        <ul className="space-y-1.5">
-                          {events.map((ev) => {
-                            const selected = ev.id === featuredMatch.id;
-                            return (
-                              <li key={ev.id}>
-                                <button
-                                  type="button"
-                                  onClick={() => onSelectMatch(ev.id)}
-                                  className={`w-full text-left rounded-lg px-2 py-1.5 border transition-all cursor-pointer ${
-                                    selected
-                                      ? 'bg-[#1E222B] brand-border'
-                                      : 'bg-[#171A21] border-white/[0.06] hover:border-white/20'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-1.5">
-                                    <span
-                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${getEventDotClass(ev)}`}
-                                    />
-                                    <span className="font-mono-tabular text-[10px] text-[#B3BDCB] shrink-0">
-                                      {ev.time}
-                                    </span>
+                  {/* Selected Mobile Day Events */}
+                  {(() => {
+                    const dayEvents = calendarMatchesByDate[activeMobileDayISO] ?? [];
+                    return (
+                      <div className="rounded-xl bg-inset border border-line p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-ink">
+                            {formatRussianDate(activeMobileDayISO)}
+                          </span>
+                          {canManageMatches && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAddForDate(activeMobileDayISO)}
+                              className="inline-flex items-center gap-1 text-xs font-semibold brand-text min-h-[32px] px-2 rounded-lg hover:bg-hover cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              {t('common.add')}
+                            </button>
+                          )}
+                        </div>
+                        {dayEvents.length === 0 ? (
+                          <p className="text-xs text-ink-subtle py-1">
+                            {t('matches.noDayEvents')}
+                          </p>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {dayEvents.map((ev) => {
+                              const selected = ev.id === featuredMatch.id;
+                              return (
+                                <li key={ev.id}>
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectMatch(ev.id)}
+                                    className={`w-full min-h-[44px] text-left rounded-xl px-3 py-2 border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                      selected
+                                        ? 'bg-surface-raised brand-border'
+                                        : 'bg-surface-elevated border-line'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className={`w-2 h-2 rounded-full shrink-0 ${getEventDotClass(ev)}`} />
+                                      <span className="font-mono-tabular text-xs text-ink-muted shrink-0">
+                                        {ev.time}
+                                      </span>
+                                      <span className="text-xs font-semibold text-ink truncate">
+                                        {ev.opponent}
+                                      </span>
+                                    </div>
                                     {ev.status === 'completed' &&
                                       ev.ourScore != null &&
-                                      ev.opponentScore != null && (
-                                        <span className="font-mono-tabular text-[10px] font-bold text-[#F4F6F9] ml-auto shrink-0">
+                                      ev.opponentScore != null ? (
+                                        <span className="font-mono-tabular text-xs font-bold text-ink shrink-0">
                                           {ev.ourScore}:{ev.opponentScore}
                                         </span>
+                                      ) : (
+                                        <span className={`text-[11px] font-medium shrink-0 ${EVENT_TYPE_TEXT_CLASS[ev.type]}`}>
+                                          {matchTypeLabel(ev.type)}
+                                        </span>
                                       )}
-                                  </div>
-                                  <p className="text-[11px] font-semibold text-[#F4F6F9] truncate mt-0.5">
-                                    {ev.opponent}
-                                  </p>
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* Desktop 7-Column Week Grid */}
+                <div className="hidden sm:grid sm:grid-cols-7 gap-2">
+                  {weekDays.map((day) => {
+                    const events = calendarMatchesByDate[day.iso] ?? [];
+                    const isActiveDate = dateFilter === day.iso;
+                    return (
+                      <div
+                        key={day.iso}
+                        className={`rounded-xl border p-2.5 min-h-[104px] flex flex-col gap-2 transition-colors ${
+                          isActiveDate
+                            ? 'brand-soft-bg brand-border'
+                            : day.isToday
+                              ? 'bg-surface-elevated border-line-strong'
+                              : 'bg-inset border-line'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDateFilter((prev) => (prev === day.iso ? null : day.iso))
+                            }
+                            className="flex items-baseline gap-1.5 cursor-pointer"
+                          >
+                            <span className="text-[11px] uppercase text-ink-subtle font-medium">
+                              {day.weekday}
+                            </span>
+                            <span
+                              className={`font-mono-tabular text-sm font-bold ${
+                                day.isToday ? 'brand-text' : 'text-ink'
+                              }`}
+                            >
+                              {day.day}
+                            </span>
+                          </button>
+                          {canManageMatches && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAddForDate(day.iso)}
+                              aria-label={`${t('matches.addOnDay')} ${day.iso}`}
+                              className="p-0.5 rounded text-ink-subtle hover:text-ink hover:bg-hover cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        {events.length === 0 ? (
+                          <span className="text-[11px] text-ink-subtle opacity-60 mt-auto">
+                            {copy.freeDay}
+                          </span>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {events.map((ev) => {
+                              const selected = ev.id === featuredMatch.id;
+                              return (
+                                <li key={ev.id}>
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectMatch(ev.id)}
+                                    className={`w-full text-left rounded-lg px-2 py-1.5 border transition-all cursor-pointer ${
+                                      selected
+                                        ? 'bg-surface-raised brand-border'
+                                        : 'bg-surface-elevated border-line hover:border-line-strong'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-1.5">
+                                      <span
+                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${getEventDotClass(ev)}`}
+                                      />
+                                      <span className="font-mono-tabular text-[10px] text-ink-muted shrink-0">
+                                        {ev.time}
+                                      </span>
+                                      {ev.status === 'completed' &&
+                                        ev.ourScore != null &&
+                                        ev.opponentScore != null && (
+                                          <span className="font-mono-tabular text-[10px] font-bold text-ink ml-auto shrink-0">
+                                            {ev.ourScore}:{ev.opponentScore}
+                                          </span>
+                                        )}
+                                    </div>
+                                    <p className="text-[11px] font-semibold text-ink truncate mt-0.5">
+                                      {ev.opponent}
+                                    </p>
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
 
             {/* Month Calendar Grid */}
             {calendarMode === 'month' && (
               <div className="space-y-1.5 overflow-x-auto">
-                <div className="grid grid-cols-7 gap-1 min-w-[520px]">
-                  {WEEKDAY_SHORT.map((wd) => (
+                <div className="grid grid-cols-7 gap-1 min-w-[320px] sm:min-w-[520px]">
+                  {weekdayShort.map((wd) => (
                     <div
                       key={wd}
-                      className="text-center text-[11px] font-medium text-[#838FA3] pb-1"
+                      className="text-center text-[11px] font-medium text-ink-subtle pb-1"
                     >
                       {wd}
                     </div>
@@ -799,42 +1132,52 @@ export function MatchesView({
                           setDateFilter((prev) => (prev === cell.iso ? null : cell.iso));
                           if (events[0]) onSelectMatch(events[0].id);
                         }}
-                        className={`min-h-[68px] p-1.5 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                        className={`min-h-[54px] sm:min-h-[68px] p-1.5 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
                           isActiveDate
                             ? 'brand-soft-bg brand-border'
                             : cell.isToday
-                              ? 'bg-[#171A21] border-white/25'
+                              ? 'bg-surface-elevated border-line-strong'
                               : cell.inMonth
-                                ? 'bg-[#0D0F13]/75 border-white/[0.06] hover:border-white/15'
-                                : 'bg-transparent border-white/[0.03] opacity-40'
+                                ? 'bg-inset border-line hover:border-line-strong'
+                                : 'bg-transparent border-line opacity-35'
                         }`}
                       >
                         <span
                           className={`font-mono-tabular text-[11px] font-semibold leading-none ${
-                            cell.isToday ? 'brand-text' : 'text-[#B3BDCB]'
+                            cell.isToday ? 'brand-text' : 'text-ink-muted'
                           }`}
                         >
                           {cell.day}
                         </span>
                         {events.length > 0 && (
-                          <div className="space-y-0.5 mt-auto">
-                            {events.slice(0, 2).map((ev) => (
-                              <div
-                                key={ev.id}
-                                className="flex items-center gap-1 text-[10px] text-[#F4F6F9] truncate"
-                              >
+                          <>
+                            <div className="flex sm:hidden items-center gap-0.5 mt-auto">
+                              {events.slice(0, 3).map((ev) => (
                                 <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${getEventDotClass(ev)}`}
+                                  key={ev.id}
+                                  className={`w-1.5 h-1.5 rounded-full ${getEventDotClass(ev)}`}
                                 />
-                                <span className="truncate">{ev.opponent}</span>
-                              </div>
-                            ))}
-                            {events.length > 2 && (
-                              <span className="text-[10px] text-[#838FA3] font-mono-tabular">
-                                +{events.length - 2}
-                              </span>
-                            )}
-                          </div>
+                              ))}
+                            </div>
+                            <div className="hidden sm:block space-y-0.5 mt-auto">
+                              {events.slice(0, 2).map((ev) => (
+                                <div
+                                  key={ev.id}
+                                  className="flex items-center gap-1 text-[10px] text-ink truncate"
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${getEventDotClass(ev)}`}
+                                  />
+                                  <span className="truncate">{ev.opponent}</span>
+                                </div>
+                              ))}
+                              {events.length > 2 && (
+                                <span className="text-[10px] text-ink-subtle font-mono-tabular">
+                                  +{events.length - 2}
+                                </span>
+                              )}
+                            </div>
+                          </>
                         )}
                       </button>
                     );
@@ -844,11 +1187,11 @@ export function MatchesView({
             )}
 
             {/* Legend for 6 event types */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-white/[0.06] text-[11px] text-[#838FA3]">
-              {ALL_EVENT_TYPES.map((t) => (
-                <span key={t} className="inline-flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${EVENT_TYPE_DOT_CLASS[t]}`} />
-                  {MATCH_TYPE_LABELS[t]}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-line text-[11px] text-ink-subtle">
+              {ALL_EVENT_TYPES.map((tItem) => (
+                <span key={tItem} className="inline-flex items-center gap-1.5">
+                  <span className={`w-2 h-2 rounded-full ${EVENT_TYPE_DOT_CLASS[tItem]}`} />
+                  {matchTypeLabel(tItem)}
                 </span>
               ))}
             </div>
@@ -877,33 +1220,30 @@ export function MatchesView({
             });
 
             const reminderLines: string[] = [
-              `${teamName} | ${MATCH_TYPE_LABELS[featuredMatch.type]}${
+              `${teamName} | ${matchTypeLabel(featuredMatch.type)}${
                 isVs ? ` vs ${featuredMatch.opponent}` : `: ${featuredMatch.opponent}`
               }`,
               `${formatRussianDate(featuredMatch.dateISO)}, ${featuredMatch.time}${
                 isVs ? ` (${featuredMatch.format})` : ''
               } · ${featuredMatch.mapLabel}`,
-              `Сбор основы: ${readyCount}/${mainRoster.length} готовы`,
+              `${t('dash.readyCount', { ready: readyCount, total: mainRoster.length })}`,
               '',
             ];
             if (allPending.length > 0) {
               reminderLines.push(
-                `Ждём ответ от: ${allPending.map((p) => `@${p.nick}`).join(' ')}`
+                `${t('rsvp.pending')}: ${allPending.map((p) => `@${p.nick}`).join(' ')}`
               );
-            } else {
-              reminderLines.push('Весь состав уже отметился по готовности.');
             }
             if (lateOrOutMain.length > 0) {
               reminderLines.push(
-                `Нужен контроль: ${lateOrOutMain
-                  .map((p) => `@${p.nick} (${RSVP_LABELS[featuredMatch.responses[p.id]]})`)
+                `${lateOrOutMain
+                  .map((p) => `@${p.nick} (${rsvpLabels[featuredMatch.responses[p.id]]})`)
                   .join(', ')}`
               );
             }
             if (featuredMatch.notes) {
-              reminderLines.push('', `Заметка: ${featuredMatch.notes}`);
+              reminderLines.push('', featuredMatch.notes);
             }
-            reminderLines.push('', `Отметьтесь в мини-приложении ${teamName}.`);
             const reminderText = reminderLines.join('\n');
 
             const handleCopyReminder = async () => {
@@ -921,14 +1261,22 @@ export function MatchesView({
                 {userMode === 'manager' && (
                   <SurfaceCard className="rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 brand-border">
                     <div className="space-y-1">
-                      <p className="text-sm font-semibold text-[#F4F6F9]">
-                        Панель менеджера · {managerName}
+                      <p className="text-sm font-semibold text-ink">
+                        {copy.managerPanel} · {managerName}
                       </p>
-                      <p className="text-xs text-[#B3BDCB] flex flex-wrap gap-x-3 gap-y-0.5 font-mono-tabular">
-                        <span className="text-[#4ADE80]">Готовы: {readyCount}</span>
-                        <span className="text-[#FCD34D]">Опоздают: {lateCount}</span>
-                        <span className="text-[#FCA5A5]">Не смогут: {outCount}</span>
-                        <span>Ждём: {pendingCount}</span>
+                      <p className="text-xs text-ink-muted flex flex-wrap gap-x-3 gap-y-0.5 font-mono-tabular">
+                        <span className="text-emerald-600 dark:text-[#4ADE80]">
+                          {rsvpLabels.ready}: {readyCount}
+                        </span>
+                        <span className="text-amber-600 dark:text-[#FCD34D]">
+                          {rsvpLabels.late}: {lateCount}
+                        </span>
+                        <span className="text-red-600 dark:text-[#FCA5A5]">
+                          {rsvpLabels.out}: {outCount}
+                        </span>
+                        <span>
+                          {rsvpLabels.pending}: {pendingCount}
+                        </span>
                       </p>
                     </div>
                     <Button
@@ -940,18 +1288,18 @@ export function MatchesView({
                       }}
                     >
                       <Bell className="w-4 h-4" />
-                      Напомнить в Telegram
+                      {copy.remindTelegram}
                     </Button>
                   </SurfaceCard>
                 )}
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  {/* Broadcast Match / Event Detail Card */}
-                  <article className="lg:col-span-6 relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111318] shadow-[0_14px_40px_rgba(0,0,0,0.42)] stagger-item">
+                  {/* Broadcast Match / Event Detail Card (intentional dark arena scrim) */}
+                  <article className="lg:col-span-6 relative overflow-hidden rounded-2xl border border-line bg-[#111318] shadow-[0_14px_40px_rgba(0,0,0,0.22)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] stagger-item">
                     {!heroImgFailed && (
                       <img
                         src={HERO_ARENA_IMAGE}
-                        alt="Игровая сцена"
+                        alt=""
                         referrerPolicy="no-referrer"
                         onError={() => setHeroImgFailed(true)}
                         className="absolute inset-0 w-full h-full object-cover opacity-28 pointer-events-none"
@@ -974,8 +1322,8 @@ export function MatchesView({
                             <span
                               className={`w-2 h-2 rounded-full ${EVENT_TYPE_DOT_CLASS[featuredMatch.type]}`}
                             />
-                            <span className={`font-semibold ${EVENT_TYPE_TEXT_CLASS[featuredMatch.type]}`}>
-                              {MATCH_TYPE_LABELS[featuredMatch.type]}
+                            <span className={`font-semibold ${EVENT_TYPE_TEXT_ON_DARK[featuredMatch.type]}`}>
+                              {matchTypeLabel(featuredMatch.type)}
                             </span>
                           </span>
                           {isVs && (
@@ -1001,10 +1349,10 @@ export function MatchesView({
                             }`}
                           >
                             {featuredMatch.result === 'win'
-                              ? 'Победа'
+                              ? t('matches.resultWin')
                               : featuredMatch.result === 'loss'
-                                ? 'Поражение'
-                                : 'Ничья'}
+                                ? t('matches.resultLoss')
+                                : t('matches.resultDraw')}
                           </span>
                         ) : countdown ? (
                           <span className="text-[11px] font-mono-tabular brand-text font-semibold">
@@ -1065,7 +1413,7 @@ export function MatchesView({
                             type="button"
                             onClick={() => setProfileOpponent(featuredMatch.opponent)}
                             className="flex flex-col items-center gap-2 min-w-0 flex-1 text-center group cursor-pointer"
-                            title="Открыть профиль соперника и историю встреч"
+                            title={t('matches.opponentProfile')}
                           >
                             {featuredMatch.opponentLogoUrl ? (
                               <img
@@ -1110,7 +1458,7 @@ export function MatchesView({
                       {featuredMatch.playedMaps && featuredMatch.playedMaps.length > 0 && (
                         <div className="rounded-xl bg-[#0A0B0E]/60 border border-white/[0.08] p-3 space-y-1.5">
                           <p className="text-[11px] font-medium text-[#B3BDCB]">
-                            Сыгранные карты
+                            {copy.playedMaps}
                           </p>
                           <div className="flex flex-wrap gap-2">
                             {featuredMatch.playedMaps.map((pm, idx) => {
@@ -1145,13 +1493,10 @@ export function MatchesView({
                       {/* Confirmed lineup avatars + readiness bar + Quick RSVP */}
                       {!isCompleted && (
                         <div className="space-y-3">
-                          <div className="flex items-center justify-between gap-2 text-xs text-[#B3BDCB]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#B3BDCB]">
                             <div className="flex items-center gap-2">
                               <span>
-                                Готовность:{' '}
-                                <strong className="font-mono-tabular text-[#F4F6F9]">
-                                  {readyCount}/{mainRoster.length}
-                                </strong>
+                                {t('dash.readyCount', { ready: readyCount, total: mainRoster.length })}
                               </span>
                               {readyPlayers.length > 0 && (
                                 <div className="flex -space-x-1.5">
@@ -1178,9 +1523,9 @@ export function MatchesView({
                               className="inline-flex items-center gap-1 hover:text-[#F4F6F9] cursor-pointer"
                             >
                               <span>
-                                Вы ({activePlayerDisplayName}):{' '}
-                                <strong className={getStatusColorClass(myStatus)}>
-                                  {RSVP_LABELS[myStatus]}
+                                {t('common.you')} ({activePlayerDisplayName}):{' '}
+                                <strong className={getStatusColorClass(myStatus, true)}>
+                                  {rsvpLabels[myStatus]}
                                 </strong>
                               </span>
                               <Pencil className="w-3 h-3 text-[#838FA3]" />
@@ -1216,38 +1561,38 @@ export function MatchesView({
                             <button
                               type="button"
                               onClick={() => onSetPlayerRsvp(featuredMatch.id, activePlayerId, 'ready')}
-                              className={`min-h-[44px] px-2 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                              className={`min-h-[46px] px-2 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
                                 myStatus === 'ready'
                                   ? 'bg-[#22C55E] border-[#22C55E] text-[#052E16]'
                                   : 'bg-[#171A21] border-white/10 text-[#F4F6F9] hover:border-[#22C55E]/50'
                               }`}
                             >
-                              <Check className="w-4 h-4" />
-                              Готов
+                              <Check className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{rsvpLabels.ready}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => onSetPlayerRsvp(featuredMatch.id, activePlayerId, 'late')}
-                              className={`min-h-[44px] px-2 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                              className={`min-h-[46px] px-2 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
                                 myStatus === 'late'
                                   ? 'bg-[#F59E0B] border-[#F59E0B] text-[#111318]'
                                   : 'bg-[#171A21] border-white/10 text-[#F4F6F9] hover:border-[#F59E0B]/50'
                               }`}
                             >
-                              <Clock className="w-4 h-4" />
-                              Опоздаю
+                              <Clock className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{rsvpLabels.late}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => onSetPlayerRsvp(featuredMatch.id, activePlayerId, 'out')}
-                              className={`min-h-[44px] px-2 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                              className={`min-h-[46px] px-2 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
                                 myStatus === 'out'
                                   ? 'bg-[#EF4444] border-[#EF4444] text-white'
                                   : 'bg-[#171A21] border-white/10 text-[#F4F6F9] hover:border-[#EF4444]/50'
                               }`}
                             >
-                              <X className="w-4 h-4" />
-                              Нет
+                              <X className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{t('common.no')}</span>
                             </button>
                           </div>
                         </div>
@@ -1256,14 +1601,14 @@ export function MatchesView({
                       {/* Manager Result / Notes Action */}
                       {canManageMatches && (
                         <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-2">
-                          <Button
-                            variant="secondary"
-                            size="sm"
+                          <button
+                            type="button"
                             onClick={() => openResultModal(featuredMatch)}
+                            className="min-h-[38px] px-3 rounded-lg bg-[#171A21] hover:bg-[#1E222B] border border-white/12 text-xs font-semibold text-[#F4F6F9] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
                             <Trophy className="w-3.5 h-3.5 brand-text" />
-                            {isCompleted ? 'Изменить результат / заметку' : isVs ? 'Записать результат' : 'Заметка / статус'}
-                          </Button>
+                            {isCompleted ? copy.editResult : isVs ? t('matches.addResult') : copy.noteStatus}
+                          </button>
                           {matches.length > 1 && (
                             <Button
                               variant="danger"
@@ -1271,7 +1616,7 @@ export function MatchesView({
                               onClick={() => onDeleteMatch(featuredMatch.id)}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                              Удалить
+                              {t('common.delete')}
                             </Button>
                           )}
                         </div>
@@ -1282,15 +1627,15 @@ export function MatchesView({
                   {/* Roster Check-in Panel */}
                   <SurfaceCard delayMs={60} className="lg:col-span-6 rounded-2xl p-5 space-y-5">
                     <div>
-                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
-                        <h2 className="font-display text-lg font-semibold text-[#F4F6F9]">
-                          Основной состав ({mainRoster.length})
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
+                        <h2 className="font-display text-lg font-semibold text-ink">
+                          {t('dash.activeRoster')} ({mainRoster.length})
                         </h2>
-                        <span className="text-[11px] text-[#838FA3]">
-                          Нажмите для смены статуса
+                        <span className="text-[11px] text-ink-subtle">
+                          {copy.tapToCycle}
                         </span>
                       </div>
-                      <ul className="divide-y divide-white/[0.06]">
+                      <ul className="divide-y divide-line">
                         {mainRoster.map((player) => {
                           const status = featuredMatch.responses[player.id] ?? 'pending';
                           const isMe = player.id === activePlayerId;
@@ -1302,20 +1647,20 @@ export function MatchesView({
                               <button
                                 type="button"
                                 onClick={() => onCyclePlayerRsvp(featuredMatch.id, player.id)}
-                                className="flex-1 min-h-[46px] flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] -mx-2 px-2 rounded-xl transition-colors cursor-pointer min-w-0"
+                                className="flex-1 min-h-[48px] flex items-center justify-between gap-3 text-left hover:bg-hover -mx-2 px-2 rounded-xl transition-colors cursor-pointer min-w-0"
                               >
                                 <div className="flex items-center gap-2.5 min-w-0">
                                   <PlayerAvatar nick={player.nick} sizeClass="w-8 h-8" textClass="text-[11px]" />
                                   <div className="min-w-0">
-                                    <p className="text-sm font-semibold text-[#F4F6F9] truncate">
+                                    <p className="text-sm font-semibold text-ink truncate">
                                       {player.nick}
                                       {isMe && (
                                         <span className="text-[11px] brand-text font-medium ml-1.5">
-                                          вы
+                                          {t('common.you')}
                                         </span>
                                       )}
                                     </p>
-                                    <p className="text-[11px] text-[#B3BDCB] truncate">
+                                    <p className="text-[11px] text-ink-muted truncate">
                                       {player.role}
                                     </p>
                                   </div>
@@ -1328,7 +1673,7 @@ export function MatchesView({
                                   {status === 'ready' && <UserCheck className="w-3.5 h-3.5" />}
                                   {status === 'late' && <Clock className="w-3.5 h-3.5" />}
                                   {status === 'out' && <X className="w-3.5 h-3.5" />}
-                                  <span>{RSVP_LABELS[status]}</span>
+                                  <span>{rsvpLabels[status]}</span>
                                 </span>
                               </button>
                               {needsSub && (
@@ -1339,7 +1684,7 @@ export function MatchesView({
                                   disabled={benchRoster.length === 0}
                                 >
                                   <ArrowLeftRight className="w-3.5 h-3.5 brand-text" />
-                                  Замена
+                                  {copy.subBtn}
                                 </Button>
                               )}
                             </li>
@@ -1348,11 +1693,11 @@ export function MatchesView({
                       </ul>
                     </div>
 
-                    {/* Запасные */}
+                    {/* Bench */}
                     <div>
-                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
-                        <h2 className="font-display text-lg font-semibold text-[#F4F6F9]">
-                          Запасные ({benchRoster.length})
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
+                        <h2 className="font-display text-lg font-semibold text-ink">
+                          {copy.bench} ({benchRoster.length})
                         </h2>
                         {canManageMatches && (
                           <Button
@@ -1361,17 +1706,15 @@ export function MatchesView({
                             onClick={() => setIsBenchModalOpen(true)}
                           >
                             <UserPlus className="w-3.5 h-3.5 brand-text" />
-                            Добавить
+                            {t('common.add')}
                           </Button>
                         )}
                       </div>
 
                       {benchRoster.length === 0 ? (
-                        <p className="py-3 text-xs text-[#838FA3]">
-                          На скамейке пока нет игроков.
-                        </p>
+                        <p className="py-3 text-xs text-ink-subtle">{copy.noBench}</p>
                       ) : (
-                        <ul className="divide-y divide-white/[0.06]">
+                        <ul className="divide-y divide-line">
                           {benchRoster.map((player) => {
                             const status = featuredMatch.responses[player.id] ?? 'pending';
                             return (
@@ -1379,15 +1722,15 @@ export function MatchesView({
                                 <button
                                   type="button"
                                   onClick={() => onCyclePlayerRsvp(featuredMatch.id, player.id)}
-                                  className="flex-1 min-h-[44px] flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] -mx-2 px-2 rounded-xl transition-colors cursor-pointer min-w-0"
+                                  className="flex-1 min-h-[46px] flex items-center justify-between gap-3 text-left hover:bg-hover -mx-2 px-2 rounded-xl transition-colors cursor-pointer min-w-0"
                                 >
                                   <div className="flex items-center gap-2.5 min-w-0">
                                     <PlayerAvatar nick={player.nick} sizeClass="w-8 h-8" textClass="text-[11px]" />
                                     <div className="min-w-0">
-                                      <p className="text-sm font-medium text-[#F4F6F9] truncate">
+                                      <p className="text-sm font-medium text-ink truncate">
                                         {player.nick}
                                       </p>
-                                      <p className="text-[11px] text-[#838FA3] truncate">
+                                      <p className="text-[11px] text-ink-subtle truncate">
                                         {player.role}
                                       </p>
                                     </div>
@@ -1395,15 +1738,15 @@ export function MatchesView({
                                   <span
                                     className={`text-xs font-semibold shrink-0 ${getStatusColorClass(status)}`}
                                   >
-                                    {RSVP_LABELS[status]}
+                                    {rsvpLabels[status]}
                                   </span>
                                 </button>
                                 {canManageMatches && (
                                   <button
                                     type="button"
                                     onClick={() => onRemoveBenchPlayer(player.id)}
-                                    aria-label={`Удалить запасного ${player.nick}`}
-                                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#838FA3] hover:text-[#FCA5A5] cursor-pointer shrink-0"
+                                    aria-label={`${t('common.delete')} ${player.nick}`}
+                                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-red-600 dark:hover:text-[#FCA5A5] cursor-pointer shrink-0"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1421,15 +1764,15 @@ export function MatchesView({
                 <section className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div
-                      className="inline-flex items-center p-1 rounded-xl bg-[#111318] border border-white/[0.08] self-start overflow-x-auto max-w-full"
+                      className="inline-flex items-center p-1 rounded-xl bg-surface border border-line self-start overflow-x-auto max-w-full"
                       role="tablist"
-                      aria-label="Статус событий"
+                      aria-label={copy.statusLabel}
                     >
                       {(
                         [
-                          { id: 'all', label: `Все (${matches.length})` },
-                          { id: 'upcoming', label: `Предстоящие (${upcomingCount})` },
-                          { id: 'completed', label: `Завершённые (${completedCount})` },
+                          { id: 'all', label: `${t('common.all')} (${matches.length})` },
+                          { id: 'upcoming', label: `${t('matches.upcoming')} (${upcomingCount})` },
+                          { id: 'completed', label: `${t('matches.completed')} (${completedCount})` },
                         ] as const
                       ).map((tab) => {
                         const active = statusFilter === tab.id;
@@ -1440,8 +1783,8 @@ export function MatchesView({
                             role="tab"
                             aria-selected={active}
                             onClick={() => setStatusFilter(tab.id)}
-                            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                              active ? 'brand-bg' : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+                            className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                              active ? 'brand-bg' : 'text-ink-muted hover:text-ink'
                             }`}
                           >
                             {tab.label}
@@ -1453,9 +1796,7 @@ export function MatchesView({
 
                   {groupedMatches.length === 0 ? (
                     <SurfaceCard className="rounded-2xl p-6 text-center space-y-3">
-                      <p className="text-sm text-[#B3BDCB]">
-                        По выбранным фильтрам события не найдены.
-                      </p>
+                      <p className="text-sm text-ink-muted">{copy.noFiltered}</p>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -1465,14 +1806,14 @@ export function MatchesView({
                           setDateFilter(null);
                         }}
                       >
-                        Сбросить фильтры
+                        {copy.resetFilters}
                       </Button>
                     </SurfaceCard>
                   ) : (
                     <div className="space-y-5">
                       {groupedMatches.map((group) => (
                         <div key={group.dateISO} className="space-y-2.5">
-                          <h3 className="text-xs font-semibold text-[#B3BDCB] px-1">
+                          <h3 className="text-xs font-semibold text-ink-muted px-1">
                             {formatRussianDate(group.dateISO)}
                           </h3>
                           <div className="space-y-2.5">
@@ -1486,8 +1827,8 @@ export function MatchesView({
                                   key={match.id}
                                   className={`rounded-2xl border p-4 transition-all surface-card-interactive ${
                                     isSelected
-                                      ? 'bg-[#171A21] brand-border'
-                                      : 'bg-[#111318] border-white/[0.07]'
+                                      ? 'bg-surface-elevated brand-border'
+                                      : 'bg-surface border-line'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between gap-3">
@@ -1496,7 +1837,7 @@ export function MatchesView({
                                       onClick={() => onSelectMatch(match.id)}
                                       className="min-w-0 flex items-center gap-3 flex-1 text-left cursor-pointer"
                                     >
-                                      <span className="font-mono-tabular text-xs font-semibold text-[#B3BDCB] w-11 shrink-0">
+                                      <span className="font-mono-tabular text-xs font-semibold text-ink-muted w-11 shrink-0">
                                         {match.time}
                                       </span>
 
@@ -1506,15 +1847,15 @@ export function MatchesView({
                                             src={match.opponentLogoUrl}
                                             alt={match.opponent}
                                             referrerPolicy="no-referrer"
-                                            className="w-9 h-9 rounded-xl object-cover border border-white/10 shrink-0"
+                                            className="w-9 h-9 rounded-xl object-cover border border-line shrink-0"
                                           />
                                         ) : (
-                                          <div className="w-9 h-9 rounded-xl bg-[#1E222B] border border-white/10 flex items-center justify-center font-display text-xs font-bold text-[#B3BDCB] shrink-0">
+                                          <div className="w-9 h-9 rounded-xl bg-surface-raised border border-line flex items-center justify-center font-display text-xs font-bold text-ink-muted shrink-0">
                                             {match.opponent.slice(0, 2).toUpperCase()}
                                           </div>
                                         )
                                       ) : (
-                                        <div className="w-9 h-9 rounded-xl bg-[#171A21] border border-white/10 flex items-center justify-center shrink-0">
+                                        <div className="w-9 h-9 rounded-xl bg-surface-elevated border border-line flex items-center justify-center shrink-0">
                                           <span
                                             className={`w-2.5 h-2.5 rounded-full ${EVENT_TYPE_DOT_CLASS[match.type]}`}
                                           />
@@ -1522,20 +1863,20 @@ export function MatchesView({
                                       )}
 
                                       <div className="min-w-0 flex-1">
-                                        <p className="text-sm sm:text-base font-semibold text-[#F4F6F9] truncate">
+                                        <p className="text-sm sm:text-base font-semibold text-ink truncate">
                                           {vs ? (
                                             <>
                                               {teamTag}{' '}
-                                              <span className="text-[#6E7A8C] font-normal">vs</span>{' '}
+                                              <span className="text-ink-subtle font-normal">vs</span>{' '}
                                               {match.opponent}
                                             </>
                                           ) : (
                                             match.opponent
                                           )}
                                         </p>
-                                        <p className="text-[11px] text-[#B3BDCB] truncate mt-0.5 flex items-center gap-1.5">
+                                        <p className="text-[11px] text-ink-muted truncate mt-0.5 flex items-center gap-1.5">
                                           <span className={`font-medium ${EVENT_TYPE_TEXT_CLASS[match.type]}`}>
-                                            {MATCH_TYPE_LABELS[match.type]}
+                                            {matchTypeLabel(match.type)}
                                           </span>
                                           {vs && <span>· {match.format}</span>}
                                           {match.mapLabel && <span>· {match.mapLabel}</span>}
@@ -1548,8 +1889,8 @@ export function MatchesView({
                                         <button
                                           type="button"
                                           onClick={() => setProfileOpponent(match.opponent)}
-                                          className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#838FA3] hover:text-[var(--brand-accent)] transition-colors cursor-pointer"
-                                          title="История встреч"
+                                          className="hidden sm:inline-flex items-center gap-1 text-[11px] text-ink-subtle hover:text-[var(--brand-accent)] transition-colors cursor-pointer"
+                                          title={t('opponent.matchHistory')}
                                         >
                                           H2H
                                           <ExternalLink className="w-3 h-3" />
@@ -1561,37 +1902,37 @@ export function MatchesView({
                                         match.ourScore != null &&
                                         match.opponentScore != null ? (
                                           <>
-                                            <p className="font-mono-tabular text-base font-bold text-[#F4F6F9]">
-                                              <span className={match.result === 'win' ? 'text-[#4ADE80]' : ''}>
+                                            <p className="font-mono-tabular text-base font-bold text-ink">
+                                              <span className={match.result === 'win' ? 'text-emerald-600 dark:text-[#4ADE80]' : ''}>
                                                 {match.ourScore}
                                               </span>
-                                              <span className="text-[#6E7A8C] mx-0.5">:</span>
-                                              <span className={match.result === 'loss' ? 'text-[#FCA5A5]' : ''}>
+                                              <span className="text-ink-subtle mx-0.5">:</span>
+                                              <span className={match.result === 'loss' ? 'text-red-600 dark:text-[#FCA5A5]' : ''}>
                                                 {match.opponentScore}
                                               </span>
                                             </p>
                                             <p
                                               className={`text-[11px] font-medium ${
                                                 match.result === 'win'
-                                                  ? 'text-[#4ADE80]'
+                                                  ? 'text-emerald-600 dark:text-[#4ADE80]'
                                                   : match.result === 'loss'
-                                                    ? 'text-[#FCA5A5]'
-                                                    : 'text-[#B3BDCB]'
+                                                    ? 'text-red-600 dark:text-[#FCA5A5]'
+                                                    : 'text-ink-muted'
                                               }`}
                                             >
                                               {match.result === 'win'
-                                                ? 'Победа'
+                                                ? t('matches.resultWin')
                                                 : match.result === 'loss'
-                                                  ? 'Поражение'
-                                                  : 'Ничья'}
+                                                  ? t('matches.resultLoss')
+                                                  : t('matches.resultDraw')}
                                             </p>
                                           </>
                                         ) : (
                                           <>
-                                            <p className="font-mono-tabular text-sm font-semibold text-[#F4F6F9]">
+                                            <p className="font-mono-tabular text-sm font-semibold text-ink">
                                               {ready}/{mainRoster.length}
                                             </p>
-                                            <p className="text-[11px] text-[#838FA3]">готовы</p>
+                                            <p className="text-[11px] text-ink-subtle">{copy.readyShort}</p>
                                           </>
                                         )}
                                       </div>
@@ -1599,20 +1940,20 @@ export function MatchesView({
                                   </div>
 
                                   {match.playedMaps && match.playedMaps.length > 0 && (
-                                    <div className="flex flex-wrap gap-1.5 mt-3 pt-2.5 border-t border-white/[0.06] sm:pl-14">
+                                    <div className="flex flex-wrap gap-1.5 mt-3 pt-2.5 border-t border-line sm:pl-14">
                                       {match.playedMaps.map((pm, idx) => (
                                         <span
                                           key={`${pm.mapId}-${idx}`}
-                                          className="text-[11px] font-mono-tabular px-2 py-0.5 rounded-md bg-[#0D0F13] border border-white/[0.06] text-[#B3BDCB]"
+                                          className="text-[11px] font-mono-tabular px-2 py-0.5 rounded-md bg-inset border border-line text-ink-muted"
                                         >
                                           {mapNameById[pm.mapId] ?? pm.mapId}{' '}
                                           <strong
                                             className={
                                               pm.ourScore > pm.opponentScore
-                                                ? 'text-[#4ADE80]'
+                                                ? 'text-emerald-600 dark:text-[#4ADE80]'
                                                 : pm.ourScore < pm.opponentScore
-                                                  ? 'text-[#FCA5A5]'
-                                                  : 'text-[#F4F6F9]'
+                                                  ? 'text-red-600 dark:text-[#FCA5A5]'
+                                                  : 'text-ink'
                                             }
                                           >
                                             {pm.ourScore}:{pm.opponentScore}
@@ -1634,12 +1975,12 @@ export function MatchesView({
                 {/* Reminder Modal */}
                 {isReminderOpen && (
                   <ModalSheet
-                    title="Напоминание в чат"
+                    title={copy.reminderTitle}
                     titleId="reminder-modal-title"
                     onClose={() => setIsReminderOpen(false)}
                   >
                     <div className="space-y-4">
-                      <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed bg-[#171A21] border border-white/10 rounded-xl p-4 text-[#F4F6F9]">
+                      <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed bg-surface-elevated border border-line rounded-xl p-4 text-ink">
                         {reminderText}
                       </pre>
                       <div className="flex gap-2.5 pt-2">
@@ -1648,7 +1989,7 @@ export function MatchesView({
                           size="lg"
                           onClick={() => setIsReminderOpen(false)}
                         >
-                          Закрыть
+                          {t('common.close')}
                         </Button>
                         <Button
                           variant="primary"
@@ -1659,12 +2000,12 @@ export function MatchesView({
                           {reminderCopied ? (
                             <>
                               <Check className="w-4 h-4" />
-                              Скопировано
+                              {t('common.copied')}
                             </>
                           ) : (
                             <>
                               <Copy className="w-4 h-4" />
-                              Скопировать для Telegram
+                              {copy.copyForTg}
                             </>
                           )}
                         </Button>
@@ -1692,15 +2033,15 @@ export function MatchesView({
       {/* Substitution Picker Modal */}
       {subTargetPlayer && featuredMatch && (
         <ModalSheet
-          title="Замена игрока"
+          title={copy.subTitle}
           titleId="sub-modal-title"
           maxWidthClass="sm:max-w-sm"
           onClose={() => setSubTargetPlayer(null)}
         >
-          <p className="text-xs text-[#B3BDCB] mb-4">
-            Вместо <strong className="text-[#F4F6F9]">{subTargetPlayer.nick}</strong> выберите игрока со скамейки:
+          <p className="text-xs text-ink-muted mb-4">
+            {copy.subPrompt} <strong className="text-ink">{subTargetPlayer.nick}</strong>:
           </p>
-          <ul className="divide-y divide-white/[0.08] border-y border-white/[0.08]">
+          <ul className="divide-y divide-line border-y border-line">
             {benchRoster.map((benchPlayer) => {
               const status = featuredMatch.responses[benchPlayer.id] ?? 'pending';
               return (
@@ -1711,17 +2052,17 @@ export function MatchesView({
                       onSwapPlayers(subTargetPlayer.id, benchPlayer.id);
                       setSubTargetPlayer(null);
                     }}
-                    className="w-full min-h-[54px] flex items-center justify-between gap-3 py-2.5 px-2 text-left hover:bg-white/[0.04] rounded-lg transition-colors cursor-pointer"
+                    className="w-full min-h-[54px] flex items-center justify-between gap-3 py-2.5 px-2 text-left hover:bg-hover rounded-lg transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5">
                       <PlayerAvatar nick={benchPlayer.nick} sizeClass="w-8 h-8" textClass="text-[11px]" />
                       <div>
-                        <p className="text-sm font-semibold text-[#F4F6F9]">{benchPlayer.nick}</p>
-                        <p className="text-xs text-[#838FA3]">{benchPlayer.role}</p>
+                        <p className="text-sm font-semibold text-ink">{benchPlayer.nick}</p>
+                        <p className="text-xs text-ink-subtle">{benchPlayer.role}</p>
                       </div>
                     </div>
                     <span className={`text-xs font-semibold ${getStatusColorClass(status)}`}>
-                      {RSVP_LABELS[status]}
+                      {rsvpLabels[status]}
                     </span>
                   </button>
                 </li>
@@ -1734,23 +2075,23 @@ export function MatchesView({
       {/* Result / Notes Modal */}
       {resultTarget && (
         <ModalSheet
-          title={`${isVersusEvent(resultTarget.type) ? `Результат vs ${resultTarget.opponent}` : resultTarget.opponent}`}
+          title={isVersusEvent(resultTarget.type) ? `${t('matches.resultModalTitle')} · ${resultTarget.opponent}` : resultTarget.opponent}
           titleId="result-modal-title"
           onClose={() => setResultTarget(null)}
         >
           <form onSubmit={handleSaveResult} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="res-status" className="text-xs font-medium text-[#B3BDCB] block">
-                Статус события
+              <label htmlFor="res-status" className="text-xs font-medium text-ink-muted block">
+                {copy.statusLabel}
               </label>
               <select
                 id="res-status"
                 value={resStatus}
                 onChange={(e) => setResStatus(e.target.value as MatchStatus)}
-                className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none"
+                className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none"
               >
-                <option value="completed">Завершено</option>
-                <option value="upcoming">Предстоящее</option>
+                <option value="completed">{t('matches.completed')}</option>
+                <option value="upcoming">{t('matches.upcoming')}</option>
               </select>
             </div>
 
@@ -1758,8 +2099,8 @@ export function MatchesView({
               <>
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="space-y-1.5">
-                    <label htmlFor="res-our" className="text-xs font-medium text-[#B3BDCB] block">
-                      Наш счёт
+                    <label htmlFor="res-our" className="text-xs font-medium text-ink-muted block">
+                      {t('matches.scoreOur')}
                     </label>
                     <input
                       id="res-our"
@@ -1769,12 +2110,12 @@ export function MatchesView({
                       value={resOurScore}
                       onFocus={scrollFieldIntoView}
                       onChange={(e) => setResOurScore(e.target.value)}
-                      className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none"
+                      className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink outline-none"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="res-opp" className="text-xs font-medium text-[#B3BDCB] block">
-                      Соперник
+                    <label htmlFor="res-opp" className="text-xs font-medium text-ink-muted block">
+                      {t('matches.scoreEnemy')}
                     </label>
                     <input
                       id="res-opp"
@@ -1784,31 +2125,31 @@ export function MatchesView({
                       value={resOppScore}
                       onFocus={scrollFieldIntoView}
                       onChange={(e) => setResOppScore(e.target.value)}
-                      className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none"
+                      className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink outline-none"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="res-outcome" className="text-xs font-medium text-[#B3BDCB] block">
-                      Исход
+                    <label htmlFor="res-outcome" className="text-xs font-medium text-ink-muted block">
+                      {copy.outcomeLabel}
                     </label>
                     <select
                       id="res-outcome"
                       value={resOutcome}
                       onChange={(e) => setResOutcome(e.target.value as MatchResult)}
-                      className="w-full min-h-[46px] px-2.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none"
+                      className="w-full min-h-[46px] px-2.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none"
                     >
-                      <option value="win">Победа</option>
-                      <option value="loss">Поражение</option>
-                      <option value="draw">Ничья</option>
+                      <option value="win">{t('matches.resultWin')}</option>
+                      <option value="loss">{t('matches.resultLoss')}</option>
+                      <option value="draw">{t('matches.resultDraw')}</option>
                     </select>
                   </div>
                 </div>
 
                 {/* Played maps editor */}
-                <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
+                <div className="space-y-2.5 pt-2 border-t border-line">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#B3BDCB]">
-                      Сыгранные карты (для аналитики маппула)
+                    <span className="text-xs font-medium text-ink-muted">
+                      {copy.playedMapsHint}
                     </span>
                     {resMaps.length < 5 && (
                       <button
@@ -1821,7 +2162,7 @@ export function MatchesView({
                         }
                         className="text-xs font-semibold brand-text cursor-pointer"
                       >
-                        + Карта
+                        {copy.addMap}
                       </button>
                     )}
                   </div>
@@ -1836,7 +2177,7 @@ export function MatchesView({
                             )
                           )
                         }
-                        className="flex-1 min-h-[42px] px-2.5 bg-[#171A21] border border-white/10 rounded-xl text-xs text-[#F4F6F9] outline-none"
+                        className="flex-1 min-h-[42px] px-2.5 bg-surface-elevated border border-line rounded-xl text-xs text-ink outline-none"
                       >
                         {maps.map((m) => (
                           <option key={m.id} value={m.id}>
@@ -1856,9 +2197,9 @@ export function MatchesView({
                             )
                           )
                         }
-                        className="w-16 min-h-[42px] px-2 bg-[#171A21] border border-white/10 rounded-xl text-xs font-mono-tabular text-center text-[#F4F6F9] outline-none"
+                        className="w-16 min-h-[42px] px-2 bg-surface-elevated border border-line rounded-xl text-xs font-mono-tabular text-center text-ink outline-none"
                       />
-                      <span className="text-[#6E7A8C]">:</span>
+                      <span className="text-ink-subtle">:</span>
                       <input
                         type="number"
                         min={0}
@@ -1873,12 +2214,12 @@ export function MatchesView({
                             )
                           )
                         }
-                        className="w-16 min-h-[42px] px-2 bg-[#171A21] border border-white/10 rounded-xl text-xs font-mono-tabular text-center text-[#F4F6F9] outline-none"
+                        className="w-16 min-h-[42px] px-2 bg-surface-elevated border border-line rounded-xl text-xs font-mono-tabular text-center text-ink outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => setResMaps((prev) => prev.filter((_, i) => i !== idx))}
-                        className="min-h-[38px] min-w-[38px] flex items-center justify-center text-[#838FA3] hover:text-[#FCA5A5] cursor-pointer"
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center text-ink-subtle hover:text-red-600 dark:hover:text-[#FCA5A5] cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1889,8 +2230,8 @@ export function MatchesView({
             )}
 
             <div className="space-y-1.5">
-              <label htmlFor="res-notes" className="text-xs font-medium text-[#B3BDCB] block">
-                Заметка к событию
+              <label htmlFor="res-notes" className="text-xs font-medium text-ink-muted block">
+                {copy.eventNote}
               </label>
               <textarea
                 id="res-notes"
@@ -1898,8 +2239,8 @@ export function MatchesView({
                 value={resNotes}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setResNotes(e.target.value)}
-                placeholder="Итоги, ссылка на сервер/стрим, фокус тренировки..."
-                className="w-full p-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6E7A8C] outline-none resize-none"
+                placeholder={copy.eventNotePlaceholder}
+                className="w-full p-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none resize-none"
               />
             </div>
 
@@ -1910,10 +2251,10 @@ export function MatchesView({
                 onClick={() => setResultTarget(null)}
                 className="flex-1"
               >
-                Отмена
+                {t('common.cancel')}
               </Button>
               <Button type="submit" variant="primary" size="lg" className="flex-1">
-                Сохранить
+                {t('common.save')}
               </Button>
             </div>
           </form>
@@ -1923,15 +2264,15 @@ export function MatchesView({
       {/* Add Bench Player Modal */}
       {isBenchModalOpen && (
         <ModalSheet
-          title="Новый запасной"
+          title={copy.newBench}
           titleId="bench-modal-title"
           maxWidthClass="sm:max-w-sm"
           onClose={() => setIsBenchModalOpen(false)}
         >
           <form onSubmit={handleCreateBenchPlayer} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="bench-nick" className="text-xs font-medium text-[#B3BDCB] block">
-                Никнейм
+              <label htmlFor="bench-nick" className="text-xs font-medium text-ink-muted block">
+                {t('profile.nickname')}
               </label>
               <input
                 id="bench-nick"
@@ -1942,23 +2283,23 @@ export function MatchesView({
                   setBenchNick(e.target.value);
                   if (benchError) setBenchError('');
                 }}
-                placeholder="Ник игрока"
+                placeholder={t('profile.nicknamePlaceholder')}
                 maxLength={24}
-                className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6E7A8C] outline-none"
+                className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none"
               />
-              {benchError && <p className="text-xs text-[#FCA5A5]">{benchError}</p>}
+              {benchError && <p className="text-xs text-red-600 dark:text-[#FCA5A5]">{benchError}</p>}
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="bench-role" className="text-xs font-medium text-[#B3BDCB] block">
-                Игровая роль
+              <label htmlFor="bench-role" className="text-xs font-medium text-ink-muted block">
+                {t('team.gameRole')}
               </label>
               <select
                 id="bench-role"
                 value={benchRole}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setBenchRole(e.target.value)}
-                className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none"
+                className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none"
               >
                 {PLAYER_ROLES.map((item) => (
                   <option key={item} value={item}>
@@ -1975,10 +2316,10 @@ export function MatchesView({
                 onClick={() => setIsBenchModalOpen(false)}
                 className="flex-1"
               >
-                Отмена
+                {t('common.cancel')}
               </Button>
               <Button type="submit" variant="primary" size="lg" className="flex-1">
-                Добавить
+                {t('common.add')}
               </Button>
             </div>
           </form>
@@ -1988,55 +2329,55 @@ export function MatchesView({
       {/* Add Match / Event Modal */}
       {isAddModalOpen && (
         <ModalSheet
-          title="Новое событие"
+          title={t('matches.newEvent')}
           titleId="add-match-title"
           onClose={onCloseAddModal}
         >
           <form onSubmit={handleCreateMatch} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="match-type" className="text-xs font-medium text-[#B3BDCB] block">
-                  Тип события
+                <label htmlFor="match-type" className="text-xs font-medium text-ink-muted block">
+                  {t('matches.eventType')}
                 </label>
                 <select
                   id="match-type"
                   value={type}
                   onFocus={scrollFieldIntoView}
                   onChange={(e) => setType(e.target.value as MatchType)}
-                  className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none"
+                  className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none"
                 >
-                  {ALL_EVENT_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {MATCH_TYPE_LABELS[t]}
+                  {ALL_EVENT_TYPES.map((tItem) => (
+                    <option key={tItem} value={tItem}>
+                      {matchTypeLabel(tItem)}
                     </option>
                   ))}
                 </select>
               </div>
               {isVersusEvent(type) && (
                 <div className="space-y-1.5">
-                  <label htmlFor="match-format" className="text-xs font-medium text-[#B3BDCB] block">
-                    Формат
+                  <label htmlFor="match-format" className="text-xs font-medium text-ink-muted block">
+                    {t('matches.format')}
                   </label>
                   <select
                     id="match-format"
                     value={format}
                     onFocus={scrollFieldIntoView}
                     onChange={(e) => setFormat(e.target.value as MatchFormat)}
-                    className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none"
+                    className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none"
                   >
                     <option value="BO1">BO1</option>
                     <option value="BO3">BO3</option>
                     <option value="BO5">BO5</option>
-                    <option value="2 карты">2 карты</option>
-                    <option value="3 карты">3 карты</option>
+                    <option value="2 карты">2 maps</option>
+                    <option value="3 карты">3 maps</option>
                   </select>
                 </div>
               )}
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="match-opponent" className="text-xs font-medium text-[#B3BDCB] block">
-                {isVersusEvent(type) ? 'Соперник' : 'Название события'}
+              <label htmlFor="match-opponent" className="text-xs font-medium text-ink-muted block">
+                {isVersusEvent(type) ? t('matches.opponent') : copy.eventName}
               </label>
               <input
                 id="match-opponent"
@@ -2048,36 +2389,34 @@ export function MatchesView({
                   if (formError) setFormError('');
                 }}
                 placeholder={
-                  isVersusEvent(type)
-                    ? 'Название команды соперника'
-                    : 'Например: Разбор CT-сайда Mirage'
+                  isVersusEvent(type) ? t('matches.opponentPlaceholder') : copy.eventPlaceholder
                 }
-                className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6E7A8C] outline-none"
+                className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none"
               />
-              {formError && <p className="text-xs text-[#FCA5A5]">{formError}</p>}
+              {formError && <p className="text-xs text-red-600 dark:text-[#FCA5A5]">{formError}</p>}
             </div>
 
             {isVersusEvent(type) && (
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[#B3BDCB] block">
-                  Логотип соперника (необязательно)
+                <label className="text-xs font-medium text-ink-muted block">
+                  {copy.opponentLogo} ({t('common.optional')})
                 </label>
                 <div className="flex items-center gap-2.5">
                   {opponentLogoUrl ? (
                     <img
                       src={opponentLogoUrl}
-                      alt="Логотип соперника"
+                      alt={copy.opponentLogo}
                       referrerPolicy="no-referrer"
-                      className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
+                      className="w-10 h-10 rounded-xl object-cover border border-line shrink-0"
                     />
                   ) : (
-                    <div className="w-10 h-10 rounded-xl bg-[#171A21] border border-white/10 flex items-center justify-center text-xs font-bold text-[#838FA3] shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-surface-elevated border border-line flex items-center justify-center text-xs font-bold text-ink-subtle shrink-0">
                       {(opponent || 'VS').slice(0, 2).toUpperCase()}
                     </div>
                   )}
-                  <label className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg border border-white/10 bg-[#171A21] hover:bg-[#1E222B] text-xs font-medium text-[#F4F6F9] cursor-pointer transition-colors shrink-0">
+                  <label className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg border border-line bg-surface-elevated hover:bg-surface-raised text-xs font-medium text-ink cursor-pointer transition-colors shrink-0">
                     <Upload className="w-3.5 h-3.5 brand-text" />
-                    Загрузить
+                    {copy.upload}
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -2087,7 +2426,7 @@ export function MatchesView({
                   </label>
                   {opponentLogoUrl && (
                     <Button variant="ghost" size="sm" onClick={() => setOpponentLogoUrl('')}>
-                      Убрать
+                      {copy.remove}
                     </Button>
                   )}
                 </div>
@@ -2096,8 +2435,8 @@ export function MatchesView({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="match-date" className="text-xs font-medium text-[#B3BDCB] block">
-                  Дата
+                <label htmlFor="match-date" className="text-xs font-medium text-ink-muted block">
+                  {t('matches.date')}
                 </label>
                 <input
                   id="match-date"
@@ -2105,12 +2444,12 @@ export function MatchesView({
                   value={dateISO}
                   onFocus={scrollFieldIntoView}
                   onChange={(e) => setDateISO(e.target.value)}
-                  className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none"
+                  className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink outline-none"
                 />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="match-time" className="text-xs font-medium text-[#B3BDCB] block">
-                  Время
+                <label htmlFor="match-time" className="text-xs font-medium text-ink-muted block">
+                  {t('matches.time')}
                 </label>
                 <input
                   id="match-time"
@@ -2118,14 +2457,14 @@ export function MatchesView({
                   value={time}
                   onFocus={scrollFieldIntoView}
                   onChange={(e) => setTime(e.target.value)}
-                  className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none"
+                  className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink outline-none"
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="match-maps" className="text-xs font-medium text-[#B3BDCB] block">
-                {isVersusEvent(type) ? 'Карты / турнир' : 'Карта / тема'}
+              <label htmlFor="match-maps" className="text-xs font-medium text-ink-muted block">
+                {isVersusEvent(type) ? copy.mapsOrEvent : copy.mapOrTopic}
               </label>
               <input
                 id="match-maps"
@@ -2133,14 +2472,14 @@ export function MatchesView({
                 value={mapLabel}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setMapLabel(e.target.value)}
-                placeholder={isVersusEvent(type) ? 'Например: Mirage / Ancient' : 'Например: Mirage, гранаты'}
-                className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6E7A8C] outline-none"
+                placeholder="Mirage / Ancient"
+                className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="match-notes" className="text-xs font-medium text-[#B3BDCB] block">
-                Заметка (необязательно)
+              <label htmlFor="match-notes" className="text-xs font-medium text-ink-muted block">
+                {t('matches.comment')} ({t('common.optional')})
               </label>
               <textarea
                 id="match-notes"
@@ -2148,8 +2487,8 @@ export function MatchesView({
                 value={notes}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Подключение к серверу, план игры, повестка..."
-                className="w-full p-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6E7A8C] outline-none resize-none"
+                placeholder={copy.eventNotePlaceholder}
+                className="w-full p-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none resize-none"
               />
             </div>
 
@@ -2160,10 +2499,10 @@ export function MatchesView({
                 onClick={onCloseAddModal}
                 className="flex-1"
               >
-                Отмена
+                {t('common.cancel')}
               </Button>
               <Button type="submit" variant="primary" size="lg" className="flex-1">
-                Сохранить
+                {t('common.save')}
               </Button>
             </div>
           </form>

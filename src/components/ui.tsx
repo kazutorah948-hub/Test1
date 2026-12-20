@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { getInitialsAvatarStyle } from '../lib/colorTheme';
+import { usePreferences } from '../contexts/PreferencesContext';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type ButtonSize = 'sm' | 'md' | 'lg';
@@ -10,19 +11,19 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'min-h-[36px] px-3 text-xs rounded-lg gap-1.5',
-  md: 'min-h-[42px] px-4 text-xs sm:text-sm rounded-lg gap-2',
+  sm: 'min-h-[38px] px-3 text-xs rounded-lg gap-1.5',
+  md: 'min-h-[44px] sm:min-h-[42px] px-4 text-xs sm:text-sm rounded-lg gap-2',
   lg: 'min-h-[48px] px-5 text-sm rounded-xl gap-2',
 };
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: 'brand-bg font-semibold border border-transparent',
   secondary:
-    'bg-[#171A21] hover:bg-[#1E222B] text-[#F4F6F9] font-medium border border-white/10 hover:border-white/20',
+    'bg-surface-elevated hover:bg-surface-raised text-ink font-medium border border-line hover:border-line-strong',
   ghost:
-    'bg-transparent hover:bg-white/[0.06] text-[#A6B0BF] hover:text-[#F4F6F9] font-medium border border-transparent',
+    'bg-transparent hover:bg-hover text-ink-muted hover:text-ink font-medium border border-transparent',
   danger:
-    'bg-[#EF4444]/10 hover:bg-[#EF4444]/18 text-[#FCA5A5] font-medium border border-[#EF4444]/25',
+    'bg-red-500/10 hover:bg-red-500/18 text-red-600 dark:text-[#FCA5A5] font-medium border border-red-500/25',
 };
 
 export function Button({
@@ -35,7 +36,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[#0A0B0E] ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${className}`}
+      className={`inline-flex items-center justify-center whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-canvas ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${className}`}
       {...props}
     />
   );
@@ -134,7 +135,8 @@ export function PlayerAvatar({
   sizeClass = 'w-9 h-9',
   textClass = 'text-xs',
 }: PlayerAvatarProps) {
-  const tone = getInitialsAvatarStyle(nick || 'P');
+  const { resolvedTheme } = usePreferences();
+  const tone = getInitialsAvatarStyle(nick || 'P', resolvedTheme);
   const initials = (nick || 'P').trim().slice(0, 2).toUpperCase();
   return (
     <div
@@ -155,13 +157,13 @@ export function DashboardSkeleton() {
   return (
     <div className="w-full page-px-safe main-safe-pad space-y-5">
       {/* Banner skeleton */}
-      <div className="h-32 sm:h-36 rounded-2xl skeleton-shimmer border border-white/[0.06]" />
+      <div className="h-32 sm:h-36 rounded-2xl skeleton-shimmer border border-line" />
       {/* Asymmetric grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 h-72 rounded-2xl skeleton-shimmer border border-white/[0.06]" />
-        <div className="lg:col-span-4 h-72 rounded-2xl skeleton-shimmer border border-white/[0.06]" />
-        <div className="lg:col-span-7 h-64 rounded-2xl skeleton-shimmer border border-white/[0.06]" />
-        <div className="lg:col-span-5 h-64 rounded-2xl skeleton-shimmer border border-white/[0.06]" />
+        <div className="lg:col-span-8 h-72 rounded-2xl skeleton-shimmer border border-line" />
+        <div className="lg:col-span-4 h-72 rounded-2xl skeleton-shimmer border border-line" />
+        <div className="lg:col-span-7 h-64 rounded-2xl skeleton-shimmer border border-line" />
+        <div className="lg:col-span-5 h-64 rounded-2xl skeleton-shimmer border border-line" />
       </div>
     </div>
   );

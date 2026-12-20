@@ -26,23 +26,22 @@ import {
   BarChart3,
 } from 'lucide-react';
 import {
-  MATCH_TYPE_LABELS,
-  TASK_CATEGORY_LABELS,
   type ActivityType,
   type DashboardWidgetConfig,
   type DashboardWidgetId,
   type DashboardWidgetSize,
   type LeetifyPlayerSummary,
   type MatchItem,
+  type MatchType,
   type RsvpStatus,
+  type TaskCategory,
   type TaskStatus,
   type TeamDetail,
 } from '../types';
-import { formatRussianDate } from '../lib/storage';
+import { formatLocalizedDate } from '../lib/storage';
 import { api } from '../lib/api';
 import {
   DEFAULT_DASHBOARD_LAYOUT,
-  WIDGET_CATALOG,
   WIDGET_SIZE_LABELS,
   WIDGET_SIZE_SPAN_CLASS,
   normalizeDashboardLayout,
@@ -52,6 +51,7 @@ import {
   formatPremierRating,
   getLeetifyRatingColorClass,
 } from '../lib/leetifyFormat';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { TeamBanner } from './TeamBanner';
 import { TeamLogo } from './TeamLogo';
 import { AnimatedNumber, Button, MAP_MEDIA, PlayerAvatar, SurfaceCard } from './ui';
@@ -71,13 +71,6 @@ interface DashboardViewProps {
   onOpenMatches: () => void;
   onOpenMaps: () => void;
 }
-
-const RSVP_LABELS: Record<RsvpStatus, string> = {
-  ready: 'Готов',
-  late: 'Опоздаю',
-  out: 'Не смогу',
-  pending: 'Ожидается',
-};
 
 const NEXT_TASK_STATUS: Record<TaskStatus, TaskStatus> = {
   todo: 'in_progress',
@@ -110,18 +103,18 @@ function formatCountdown(targetMs: number, nowMs: number) {
   return { days, hours, minutes, seconds, started: false };
 }
 
-function formatRelativeTime(iso: string): string {
+function formatRelativeTime(iso: string, locale: string, todayLabel: string, yesterdayLabel: string): string {
   const ms = Date.now() - new Date(iso).getTime();
-  if (!Number.isFinite(ms) || ms < 0) return 'только что';
+  if (!Number.isFinite(ms) || ms < 0) return todayLabel;
   const min = Math.floor(ms / 60000);
-  if (min < 1) return 'только что';
-  if (min < 60) return `${min} мин назад`;
+  if (min < 1) return todayLabel;
+  if (min < 60) return `${min}m`;
   const hrs = Math.floor(min / 60);
-  if (hrs < 24) return `${hrs} ч назад`;
+  if (hrs < 24) return `${hrs}h`;
   const days = Math.floor(hrs / 24);
-  if (days === 1) return 'вчера';
-  if (days < 7) return `${days} дн назад`;
-  return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+  if (days === 1) return yesterdayLabel;
+  if (days < 7) return `${days}d`;
+  return new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
 }
 
 function ActivityIconGlyph({ type }: { type: ActivityType }) {
@@ -129,17 +122,17 @@ function ActivityIconGlyph({ type }: { type: ActivityType }) {
     case 'match':
       return <CalendarDays className="w-3.5 h-3.5 brand-text" />;
     case 'roster':
-      return <Users className="w-3.5 h-3.5 text-[#93C5FD]" />;
+      return <Users className="w-3.5 h-3.5 text-blue-600 dark:text-[#93C5FD]" />;
     case 'demo':
-      return <Clapperboard className="w-3.5 h-3.5 text-[#FCD34D]" />;
+      return <Clapperboard className="w-3.5 h-3.5 text-amber-600 dark:text-[#FCD34D]" />;
     case 'map':
-      return <MapIcon className="w-3.5 h-3.5 text-[#6EE7B7]" />;
+      return <MapIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-[#6EE7B7]" />;
     case 'task':
       return <ListTodo className="w-3.5 h-3.5 brand-text" />;
     case 'team':
       return <Shield className="w-3.5 h-3.5 brand-text" />;
     default:
-      return <ActivityIcon className="w-3.5 h-3.5 text-[#B3BDCB]" />;
+      return <ActivityIcon className="w-3.5 h-3.5 text-ink-muted" />;
   }
 }
 
@@ -156,10 +149,58 @@ export function DashboardView({
   onOpenMatches,
   onOpenMaps,
 }: DashboardViewProps) {
+  const { t, lang, locale } = usePreferences();
   const [heroFailed, setHeroFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Lazy, non-blocking Leetify summary fetch for ratings inside roster slots & player form widget
+  const rsvpLabels: Record<RsvpStatus, string> = {
+    ready: t('rsvp.ready'),
+    late: t('rsvp.maybe'),
+    out: t('rsvp.absent'),
+    pending: t('rsvp.pending'),
+  };
+
+  const matchTypeLabel = (type: MatchType) => {
+    if (type === 'official' || type === 'tournament') return t('matchType.official');
+    if (type === 'training') return t('matchType.individual');
+    if (type === 'demo_review') return t('matchType.demo_review');
+    if (type === 'meeting') return t('matchType.theory');
+    return t('matchType.pracc');
+  };
+
+  const taskCatLabel = (cat: TaskCategory) => {
+    if (cat === 'tactics') return t('taskCat.tactics');
+    if (cat === 'demo') return t('taskCat.demo');
+    if (cat === 'map') return t('taskCat.utility');
+    if (cat === 'rsvp') return t('taskCat.individual');
+    return t('taskCat.org');
+  };
+
+  const widgetLabel = (id: DashboardWidgetId): string => {
+    switch (id) {
+      case 'next_match':
+        return t('widget.next_match.title');
+      case 'week_schedule':
+        return t('widget.week_schedule.title');
+      case 'main_roster':
+        return t('widget.active_roster.title');
+      case 'team_stats':
+        return t('widget.team_analytics.title');
+      case 'recent_results':
+        return t('widget.recent_matches.title');
+      case 'map_pool':
+        return t('widget.map_pool.title');
+      case 'team_tasks':
+        return t('widget.tasks.title');
+      case 'player_form':
+        return t('analytics.form');
+      case 'recent_activity':
+      default:
+        return t('dash.quickNotes');
+    }
+  };
+
+  // Lazy, non-blocking Leetify summary fetch
   const [leetifyMap, setLeetifyMap] = useState<Record<string, LeetifyPlayerSummary>>({});
   const hasAnySteamId = useMemo(
     () => team.members.some((m) => Boolean(m.steamId64)),
@@ -181,7 +222,7 @@ export function DashboardView({
         setLeetifyMap(map);
       })
       .catch(() => {
-        // Silent — dashboard stays completely usable without Leetify
+        // Silent
       });
     return () => {
       cancelled = true;
@@ -232,7 +273,6 @@ export function DashboardView({
     return () => window.clearInterval(id);
   }, [nextMatch]);
 
-  // Week schedule (next 7 days including today)
   const weekEvents = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -245,7 +285,6 @@ export function DashboardView({
       .sort((a, b) => parseMatchDateTime(a) - parseMatchDateTime(b));
   }, [team.matches]);
 
-  // Real computed stats merged cleanly with manual stats
   const computedStats = useMemo(() => {
     const manualWins = team.stats.wins;
     const manualLosses = team.stats.losses;
@@ -302,13 +341,12 @@ export function DashboardView({
   };
 
   const tasks = Array.isArray(team.tasks) ? team.tasks : [];
-  const activeTasks = tasks.filter((t) => t.status !== 'done');
+  const activeTasks = tasks.filter((tk) => tk.status !== 'done');
   const membersById = useMemo(
     () => new Map(team.members.map((m) => [m.id, m])),
     [team.members]
   );
 
-  // Layout mutation helpers
   const moveWidgetById = (fromId: DashboardWidgetId, toId: DashboardWidgetId) => {
     if (fromId === toId) return;
     setLayout((prev) => {
@@ -371,23 +409,24 @@ export function DashboardView({
 
   const visibleWidgets = layout.filter((w) => w.visible);
   const hiddenWidgets = layout.filter((w) => !w.visible);
-  const catalogById = useMemo(
-    () => new Map(WIDGET_CATALOG.map((w) => [w.id, w])),
-    []
-  );
 
-  // Widget renderers
   const renderWidgetBody = (id: DashboardWidgetId): ReactNode => {
     switch (id) {
       case 'next_match':
         return (
-          <article className="relative h-full overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111318] flex flex-col justify-between shadow-[0_14px_40px_rgba(0,0,0,0.42)]">
+          <article
+            className={`relative h-full overflow-hidden rounded-2xl border flex flex-col justify-between ${
+              nextMatch
+                ? 'border-white/12 bg-[#111318] shadow-[0_14px_40px_rgba(0,0,0,0.36)]'
+                : 'border-line bg-surface shadow-[0_10px_28px_rgba(15,23,42,0.06)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)]'
+            }`}
+          >
             {nextMatch ? (
               <>
                 {!heroFailed && (
                   <img
                     src={HERO_ARENA_IMAGE}
-                    alt="Арена ближайшего матча"
+                    alt={t('dash.nextMatch')}
                     referrerPolicy="no-referrer"
                     onError={() => setHeroFailed(true)}
                     className="absolute inset-0 w-full h-full object-cover object-center opacity-30 pointer-events-none"
@@ -413,31 +452,30 @@ export function DashboardView({
                 <div className="relative z-10 p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="text-xs text-[#B3BDCB] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="font-semibold text-[#F4F6F9]">Ближайшее событие</span>
+                      <span className="font-semibold text-[#F4F6F9]">{t('dash.nextMatch')}</span>
                       <span aria-hidden="true" className="text-[#6E7A8C]">·</span>
-                      <span className={nextMatch.type === 'official' || nextMatch.type === 'tournament' ? 'brand-text font-medium' : ''}>
-                        {MATCH_TYPE_LABELS[nextMatch.type] ?? nextMatch.type}
+                      <span className={nextMatch.type === 'official' || nextMatch.type === 'tournament' ? 'text-[#93C5FD] font-medium' : ''}>
+                        {matchTypeLabel(nextMatch.type)}
                       </span>
                       <span aria-hidden="true" className="text-[#6E7A8C]">·</span>
                       <span className="font-mono-tabular">{nextMatch.format}</span>
                       <span aria-hidden="true" className="text-[#6E7A8C]">·</span>
                       <span>
-                        {formatRussianDate(nextMatch.dateISO)}, {nextMatch.time}
+                        {formatLocalizedDate(nextMatch.dateISO, lang)}, {nextMatch.time}
                       </span>
                     </div>
 
                     {nextCountdown && (
                       <div className="font-mono-tabular text-xs font-semibold text-[#F4F6F9] bg-[#0A0B0E]/75 border border-white/10 rounded-lg px-3 py-1.5 inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0">
                         {nextCountdown.started ? (
-                          <span className="text-[#F59E0B]">Событие началось</span>
+                          <span className="text-[#F59E0B]">{t('dash.started')}</span>
                         ) : (
                           <>
-                            <span className="text-[#B3BDCB] font-normal">До старта:</span>
-                            {nextCountdown.days > 0 && <span>{nextCountdown.days}д</span>}
-                            <span>{String(nextCountdown.hours).padStart(2, '0')}ч</span>
-                            <span>{String(nextCountdown.minutes).padStart(2, '0')}м</span>
-                            <span className="brand-text">
-                              {String(nextCountdown.seconds).padStart(2, '0')}с
+                            {nextCountdown.days > 0 && <span>{nextCountdown.days}d</span>}
+                            <span>{String(nextCountdown.hours).padStart(2, '0')}h</span>
+                            <span>{String(nextCountdown.minutes).padStart(2, '0')}m</span>
+                            <span className="text-[#93C5FD]">
+                              {String(nextCountdown.seconds).padStart(2, '0')}s
                             </span>
                           </>
                         )}
@@ -521,7 +559,7 @@ export function DashboardView({
                             return p ? (
                               <div
                                 key={p.id}
-                                title={`${p.nick}: ${RSVP_LABELS[st!]}`}
+                                title={`${p.nick}: ${rsvpLabels[st!]}`}
                                 className={`rounded-lg ring-2 ${ringClass} bg-[#111318]`}
                               >
                                 <PlayerAvatar nick={p.nick} sizeClass="w-7 h-7" textClass="text-[10px]" />
@@ -529,22 +567,17 @@ export function DashboardView({
                             ) : (
                               <div
                                 key={`empty-slot-${idx}`}
-                                title="Свободный слот"
                                 className="w-7 h-7 rounded-lg bg-[#171A21] border border-dashed border-white/20"
                               />
                             );
                           })}
                         </div>
-                        <span className="text-[#B3BDCB]">
-                          Готовность:{' '}
-                          <strong className="font-mono-tabular text-[#F4F6F9]">
-                            {readyCount}/{Math.max(mainRoster.length, 0)}
-                          </strong>
+                        <span className="text-[#B3BDCB] font-mono-tabular">
+                          {t('dash.readyCount', { ready: readyCount, total: Math.max(mainRoster.length, 0) })}
                         </span>
                       </div>
 
                       <span className="text-[#B3BDCB]">
-                        Ваш ответ:{' '}
                         <strong
                           className={
                             myNextStatus === 'ready'
@@ -556,7 +589,7 @@ export function DashboardView({
                                   : 'text-[#F4F6F9]'
                           }
                         >
-                          {RSVP_LABELS[myNextStatus]}
+                          {rsvpLabels[myNextStatus]}
                         </strong>
                       </span>
                     </div>
@@ -566,75 +599,75 @@ export function DashboardView({
                         <button
                           type="button"
                           onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'ready')}
-                          className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                          className={`min-h-[42px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
                             myNextStatus === 'ready'
                               ? 'bg-[#22C55E] border-[#22C55E] text-[#052E16]'
-                              : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#22C55E]/50'
+                              : 'bg-[#171A21]/90 border-white/15 text-[#F4F6F9] hover:border-[#22C55E]/50'
                           }`}
                         >
                           <Check className="w-3.5 h-3.5" />
-                          Готов
+                          {t('rsvp.ready')}
                         </button>
                         <button
                           type="button"
                           onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'late')}
-                          className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                          className={`min-h-[42px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
                             myNextStatus === 'late'
                               ? 'bg-[#F59E0B] border-[#F59E0B] text-[#111318]'
-                              : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#F59E0B]/50'
+                              : 'bg-[#171A21]/90 border-white/15 text-[#F4F6F9] hover:border-[#F59E0B]/50'
                           }`}
                         >
                           <Clock className="w-3.5 h-3.5" />
-                          Позже
+                          {t('rsvp.maybe')}
                         </button>
                         <button
                           type="button"
                           onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'out')}
-                          className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                          className={`min-h-[42px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
                             myNextStatus === 'out'
                               ? 'bg-[#EF4444] border-[#EF4444] text-white'
-                              : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#EF4444]/50'
+                              : 'bg-[#171A21]/90 border-white/15 text-[#F4F6F9] hover:border-[#EF4444]/50'
                           }`}
                         >
                           <X className="w-3.5 h-3.5" />
-                          Нет
+                          {t('common.no')}
                         </button>
                       </div>
 
-                      <Button
-                        variant="secondary"
-                        size="sm"
+                      <button
+                        type="button"
                         onClick={() => onOpenMatchDetails(nextMatch.id)}
+                        className="min-h-[40px] px-3.5 rounded-lg bg-white/10 hover:bg-white/18 border border-white/15 text-xs font-semibold text-[#F4F6F9] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
                       >
-                        Подробнее
+                        {t('team.playerDetails')}
                         <ArrowRight className="w-3.5 h-3.5" />
-                      </Button>
+                      </button>
                     </div>
                   </div>
                 </div>
               </>
             ) : (
               <div className="p-6 sm:p-8 flex flex-col items-start justify-center gap-4 h-full min-h-[240px]">
-                <div className="w-11 h-11 rounded-xl bg-[#171A21] border border-white/10 flex items-center justify-center">
+                <div className="w-11 h-11 rounded-xl bg-surface-elevated border border-line flex items-center justify-center">
                   <CalendarDays className="w-5 h-5 brand-text" />
                 </div>
                 <div className="space-y-1 max-w-md">
-                  <h2 className="font-display text-2xl font-bold text-[#F4F6F9]">
-                    Ближайших событий пока нет
+                  <h2 className="font-display text-2xl font-bold text-ink">
+                    {t('dash.noUpcoming')}
                   </h2>
-                  <p className="text-sm text-[#B3BDCB]">
-                    Запланируйте тренировку, прак или официальную игру, чтобы собрать состав и отслеживать готовность игроков.
+                  <p className="text-sm text-ink-muted">
+                    {t('matches.noUpcomingSub')}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
                   {canManage && (
                     <Button variant="primary" size="md" onClick={onOpenAddMatch}>
                       <Plus className="w-4 h-4" />
-                      Добавить событие
+                      {t('dash.scheduleEvent')}
                     </Button>
                   )}
                   <Button variant="secondary" size="md" onClick={onOpenMatches}>
-                    Открыть календарь
+                    {t('dash.openMatches')}
                   </Button>
                 </div>
               </div>
@@ -646,46 +679,46 @@ export function DashboardView({
         return (
           <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
-                Статистика команды
+              <h2 className="font-display text-xl font-semibold text-ink">
+                {t('dash.teamAnalytics')}
               </h2>
-              <span className="text-xs font-mono-tabular text-[#B3BDCB]">
-                {computedStats.total > 0 ? `${computedStats.total} матчей` : 'Нет данных'}
+              <span className="text-xs font-mono-tabular text-ink-muted">
+                {computedStats.total > 0 ? t('dash.matchesPlayed', { n: computedStats.total }) : t('common.noData')}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] font-medium text-[#B3BDCB]">Победы</p>
-                <p className="text-2xl sm:text-3xl font-bold text-[#22C55E] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] font-medium text-ink-muted">{t('analytics.wins')}</p>
+                <p className="text-2xl sm:text-3xl font-bold text-emerald-600 dark:text-[#22C55E] mt-1 leading-none">
                   <AnimatedNumber value={computedStats.wins} />
                 </p>
               </div>
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] font-medium text-[#B3BDCB]">Поражения</p>
-                <p className="text-2xl sm:text-3xl font-bold text-[#EF4444] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] font-medium text-ink-muted">{t('analytics.losses')}</p>
+                <p className="text-2xl sm:text-3xl font-bold text-red-600 dark:text-[#EF4444] mt-1 leading-none">
                   <AnimatedNumber value={computedStats.losses} />
                 </p>
               </div>
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] font-medium text-[#B3BDCB]">Винрейт</p>
-                <p className="text-2xl sm:text-3xl font-bold text-[#F4F6F9] mt-1 leading-none">
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] font-medium text-ink-muted">{t('dash.winrate')}</p>
+                <p className="text-2xl sm:text-3xl font-bold text-ink mt-1 leading-none">
                   {computedStats.total > 0 ? (
                     <AnimatedNumber value={computedStats.winrate} suffix="%" />
                   ) : (
-                    <span className="font-mono-tabular text-[#6E7A8C]">—</span>
+                    <span className="font-mono-tabular text-ink-subtle">—</span>
                   )}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-                <p className="text-[11px] font-medium text-[#B3BDCB]">Серия</p>
+              <div className="rounded-xl bg-surface-elevated border border-line p-3.5">
+                <p className="text-[11px] font-medium text-ink-muted">{t('analytics.form')}</p>
                 <p
                   className={`text-2xl sm:text-3xl font-bold mt-1 leading-none font-mono-tabular ${
                     computedStats.streak > 0
-                      ? 'text-[#22C55E]'
+                      ? 'text-emerald-600 dark:text-[#22C55E]'
                       : computedStats.streak < 0
-                        ? 'text-[#EF4444]'
-                        : 'text-[#6E7A8C]'
+                        ? 'text-red-600 dark:text-[#EF4444]'
+                        : 'text-ink-subtle'
                   }`}
                 >
                   {computedStats.streak > 0
@@ -697,7 +730,7 @@ export function DashboardView({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
+            <div className="flex items-center justify-between pt-2 border-t border-line">
               <div className="flex flex-wrap items-center gap-1.5">
                 {completedMatches.length > 0 ? (
                   completedMatches.slice(0, 5).map((m) => (
@@ -708,17 +741,17 @@ export function DashboardView({
                       title={`vs ${m.opponent}`}
                       className={`h-7 min-w-[28px] px-1.5 rounded-md border text-[11px] font-mono-tabular font-bold cursor-pointer ${
                         m.result === 'win'
-                          ? 'bg-[#22C55E]/15 text-[#4ADE80] border-[#22C55E]/30'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-[#4ADE80] border-emerald-500/30'
                           : m.result === 'loss'
-                            ? 'bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/30'
-                            : 'bg-white/[0.06] text-[#B3BDCB] border-white/10'
+                            ? 'bg-red-500/15 text-red-700 dark:text-[#FCA5A5] border-red-500/30'
+                            : 'bg-surface-elevated text-ink-muted border-line'
                       }`}
                     >
                       {m.result === 'win' ? 'W' : m.result === 'loss' ? 'L' : 'D'}
                     </button>
                   ))
                 ) : (
-                  <span className="text-[11px] text-[#838FA3]">Нет результатов</span>
+                  <span className="text-[11px] text-ink-subtle">{t('common.noData')}</span>
                 )}
               </div>
               <button
@@ -726,7 +759,7 @@ export function DashboardView({
                 onClick={() => onOpenSettings('stats')}
                 className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
               >
-                Аналитика →
+                {t('dash.openAnalytics')} →
               </button>
             </div>
           </SurfaceCard>
@@ -737,11 +770,11 @@ export function DashboardView({
           <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
-                  Основной состав
+                <h2 className="font-display text-xl font-semibold text-ink">
+                  {t('dash.activeRoster')}
                 </h2>
-                <p className="text-[11px] text-[#838FA3]">
-                  5 слотов основы · {mainRoster.length}/5 занято
+                <p className="text-[11px] text-ink-subtle">
+                  {mainRoster.length}/5
                 </p>
               </div>
               <button
@@ -749,7 +782,7 @@ export function DashboardView({
                 onClick={() => onOpenSettings('roster')}
                 className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
               >
-                Таблица →
+                {t('dash.openTeam')} →
               </button>
             </div>
 
@@ -763,11 +796,11 @@ export function DashboardView({
                       key={`empty-slot-${idx}`}
                       type="button"
                       onClick={() => onOpenSettings('roster')}
-                      className="rounded-xl border border-dashed border-white/12 bg-[#0D0F13]/70 hover:border-[var(--brand-border)] p-3.5 flex flex-col items-center justify-center text-center gap-1.5 min-h-[132px] transition-colors cursor-pointer"
+                      className="rounded-xl border border-dashed border-line-strong bg-inset hover:border-[var(--brand-border)] p-3.5 flex flex-col items-center justify-center text-center gap-1.5 min-h-[124px] transition-colors cursor-pointer"
                     >
-                      <Users className="w-4 h-4 text-[#6E7A8C]" />
-                      <span className="text-xs font-medium text-[#838FA3]">Слот #{idx + 1}</span>
-                      <span className="text-[11px] text-[#6E7A8C]">Свободно</span>
+                      <Users className="w-4 h-4 text-ink-subtle" />
+                      <span className="text-xs font-medium text-ink-subtle">#{idx + 1}</span>
+                      <span className="text-[11px] text-ink-subtle">{t('common.empty')}</span>
                     </button>
                   );
                 }
@@ -780,10 +813,10 @@ export function DashboardView({
                     key={player.id}
                     type="button"
                     onClick={() => onOpenSettings('stats')}
-                    className={`rounded-xl border p-3.5 text-left flex flex-col justify-between gap-3 min-h-[132px] transition-colors cursor-pointer ${
+                    className={`rounded-xl border p-3.5 text-left flex flex-col justify-between gap-3 min-h-[124px] transition-colors cursor-pointer ${
                       isMe
-                        ? 'bg-[#171A21] brand-border'
-                        : 'bg-[#171A21] border-white/[0.07] hover:border-white/20'
+                        ? 'bg-surface-elevated brand-border'
+                        : 'bg-surface-elevated border-line hover:border-line-strong'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -802,28 +835,28 @@ export function DashboardView({
                     </div>
 
                     <div className="min-w-0 space-y-0.5">
-                      <p className="text-sm font-semibold text-[#F4F6F9] truncate">
+                      <p className="text-sm font-semibold text-ink truncate">
                         {player.nick}
                       </p>
-                      <p className="text-[11px] text-[#B3BDCB] truncate">{player.gameRole}</p>
+                      <p className="text-[11px] text-ink-muted truncate">{player.gameRole}</p>
                     </div>
 
-                    <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
-                      <span className="text-[#838FA3]">Готовность</span>
+                    <div className="pt-2 border-t border-line flex items-center justify-between text-[11px]">
+                      <span className="text-ink-subtle">RSVP</span>
                       <span
                         className={
                           !status
-                            ? 'text-[#6E7A8C]'
+                            ? 'text-ink-subtle'
                             : status === 'ready'
-                              ? 'text-[#4ADE80] font-semibold'
+                              ? 'text-emerald-600 dark:text-[#4ADE80] font-semibold'
                               : status === 'late'
-                                ? 'text-[#FCD34D] font-semibold'
+                                ? 'text-amber-600 dark:text-[#FCD34D] font-semibold'
                                 : status === 'out'
-                                  ? 'text-[#FCA5A5] font-semibold'
-                                  : 'text-[#838FA3]'
+                                  ? 'text-red-600 dark:text-[#FCA5A5] font-semibold'
+                                  : 'text-ink-subtle'
                         }
                       >
-                        {status ? RSVP_LABELS[status] : '—'}
+                        {status ? rsvpLabels[status] : '—'}
                       </span>
                     </div>
                   </button>
@@ -831,20 +864,19 @@ export function DashboardView({
               })}
             </div>
 
-            {/* Bench players displayed separately */}
             {benchRoster.length > 0 && (
-              <div className="pt-3 border-t border-white/[0.07] flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-medium text-[#838FA3] mr-1">
-                  Запасные ({benchRoster.length}):
+              <div className="pt-3 border-t border-line flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-ink-subtle mr-1">
+                  Bench ({benchRoster.length}):
                 </span>
                 {benchRoster.map((player) => (
                   <span
                     key={player.id}
-                    className="inline-flex items-center gap-1.5 text-xs text-[#B3BDCB] bg-[#171A21] border border-white/[0.06] rounded-lg px-2 py-1"
+                    className="inline-flex items-center gap-1.5 text-xs text-ink-muted bg-surface-elevated border border-line rounded-lg px-2 py-1"
                   >
                     <PlayerAvatar nick={player.nick} sizeClass="w-4 h-4" textClass="text-[8px]" />
-                    <span className="font-medium text-[#F4F6F9]">{player.nick}</span>
-                    <span className="text-[10px] text-[#838FA3]">{player.gameRole}</span>
+                    <span className="font-medium text-ink">{player.nick}</span>
+                    <span className="text-[10px] text-ink-subtle">{player.gameRole}</span>
                   </span>
                 ))}
               </div>
@@ -856,29 +888,29 @@ export function DashboardView({
         return (
           <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
-                Командные задачи
+              <h2 className="font-display text-xl font-semibold text-ink">
+                {t('dash.tasksWidget')}
               </h2>
               <button
                 type="button"
                 onClick={() => onOpenSettings('tasks')}
                 className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
               >
-                Все ({tasks.length}) →
+                {t('common.all')} ({tasks.length}) →
               </button>
             </div>
 
             {activeTasks.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center py-5 gap-2">
-                <ListTodo className="w-5 h-5 text-[#6E7A8C]" />
-                <p className="text-xs text-[#B3BDCB]">Активных задач нет</p>
+                <ListTodo className="w-5 h-5 text-ink-subtle" />
+                <p className="text-xs text-ink-muted">{t('dash.noOpenTasks')}</p>
                 {canManage && (
                   <button
                     type="button"
                     onClick={() => onOpenSettings('tasks')}
                     className="text-xs font-semibold brand-text hover:underline cursor-pointer"
                   >
-                    + Создать задачу
+                    + {t('tasks.newTask')}
                   </button>
                 )}
               </div>
@@ -895,31 +927,31 @@ export function DashboardView({
                   return (
                     <li
                       key={task.id}
-                      className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3 flex items-start gap-2.5"
+                      className="rounded-xl bg-surface-elevated border border-line p-3 flex items-start gap-2.5"
                     >
                       <button
                         type="button"
                         disabled={!canToggle}
                         onClick={() => onToggleTaskStatus(task.id, NEXT_TASK_STATUS[task.status])}
-                        aria-label={`Обновить статус: ${task.title}`}
+                        aria-label={task.title}
                         className="mt-0.5 shrink-0 cursor-pointer disabled:cursor-default"
                       >
                         {task.status === 'done' ? (
-                          <CheckCircle2 className="w-4 h-4 text-[#4ADE80]" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-[#4ADE80]" />
                         ) : task.status === 'in_progress' ? (
-                          <Clock className="w-4 h-4 text-[#FCD34D]" />
+                          <Clock className="w-4 h-4 text-amber-600 dark:text-[#FCD34D]" />
                         ) : (
-                          <Circle className="w-4 h-4 text-[#838FA3]" />
+                          <Circle className="w-4 h-4 text-ink-subtle" />
                         )}
                       </button>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-[#F4F6F9] truncate">
+                        <p className="text-xs font-semibold text-ink truncate">
                           {task.title}
                         </p>
-                        <p className="text-[11px] text-[#838FA3] truncate mt-0.5">
-                          {TASK_CATEGORY_LABELS[task.category]} ·{' '}
-                          {assignee ? assignee.nick : 'Вся команда'}
-                          {task.dueDateISO ? ` · до ${task.dueDateISO.slice(5)}` : ''}
+                        <p className="text-[11px] text-ink-subtle truncate mt-0.5">
+                          {taskCatLabel(task.category)} ·{' '}
+                          {assignee ? assignee.nick : t('tasks.unassigned')}
+                          {task.dueDateISO ? ` · ${task.dueDateISO.slice(5)}` : ''}
                         </p>
                       </div>
                     </li>
@@ -934,55 +966,55 @@ export function DashboardView({
         return (
           <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
-                Расписание на неделю
+              <h2 className="font-display text-xl font-semibold text-ink">
+                {t('dash.weekSchedule')}
               </h2>
               <button
                 type="button"
                 onClick={onOpenMatches}
                 className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
               >
-                Календарь →
+                {t('dash.openMatches')} →
               </button>
             </div>
 
             {weekEvents.length === 0 ? (
               <div className="py-6 text-center space-y-2">
-                <CalendarDays className="w-5 h-5 text-[#6E7A8C] mx-auto" />
-                <p className="text-xs text-[#B3BDCB]">На ближайшие 7 дней событий нет.</p>
+                <CalendarDays className="w-5 h-5 text-ink-subtle mx-auto" />
+                <p className="text-xs text-ink-muted">{t('dash.noWeekEvents')}</p>
                 {canManage && (
                   <button
                     type="button"
                     onClick={onOpenAddMatch}
                     className="text-xs font-semibold brand-text hover:underline cursor-pointer"
                   >
-                    + Запланировать событие
+                    + {t('dash.scheduleEvent')}
                   </button>
                 )}
               </div>
             ) : (
-              <ul className="divide-y divide-white/[0.06]">
+              <ul className="divide-y divide-line">
                 {weekEvents.slice(0, 5).map((ev) => (
                   <li key={ev.id}>
                     <button
                       type="button"
                       onClick={() => onOpenMatchDetails(ev.id)}
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] -mx-2 px-2 rounded-lg transition-colors cursor-pointer"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-hover -mx-2 px-2 rounded-lg transition-colors cursor-pointer"
                     >
                       <div className="min-w-0 flex items-center gap-3">
-                        <span className="font-mono-tabular text-xs font-semibold text-[#B3BDCB] w-11 shrink-0">
+                        <span className="font-mono-tabular text-xs font-semibold text-ink-muted w-11 shrink-0">
                           {ev.time}
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-semibold text-[#F4F6F9] truncate">
+                          <p className="text-xs sm:text-sm font-semibold text-ink truncate">
                             {ev.opponent}
                           </p>
-                          <p className="text-[11px] text-[#838FA3] truncate">
-                            {formatRussianDate(ev.dateISO)} · {MATCH_TYPE_LABELS[ev.type] ?? ev.type}
+                          <p className="text-[11px] text-ink-subtle truncate">
+                            {formatLocalizedDate(ev.dateISO, lang)} · {matchTypeLabel(ev.type)}
                           </p>
                         </div>
                       </div>
-                      <span className="text-[11px] font-mono-tabular text-[#838FA3] shrink-0">
+                      <span className="text-[11px] font-mono-tabular text-ink-subtle shrink-0">
                         {ev.format}
                       </span>
                     </button>
@@ -997,20 +1029,20 @@ export function DashboardView({
         return (
           <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
-                Игровая форма участников
+              <h2 className="font-display text-xl font-semibold text-ink">
+                {t('analytics.form')}
               </h2>
               <button
                 type="button"
                 onClick={() => onOpenSettings('stats')}
                 className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
               >
-                Подробнее →
+                {t('team.playerDetails')} →
               </button>
             </div>
 
             {team.members.length === 0 ? (
-              <p className="text-xs text-[#838FA3] py-6 text-center">Добавьте игроков в состав команды.</p>
+              <p className="text-xs text-ink-subtle py-6 text-center">{t('dash.noRoster')}</p>
             ) : (
               <ul className="space-y-2.5">
                 {team.members.slice(0, 5).map((m) => {
@@ -1022,7 +1054,7 @@ export function DashboardView({
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2 min-w-0">
                           <PlayerAvatar nick={m.nick} sizeClass="w-6 h-6" textClass="text-[10px]" />
-                          <span className="font-semibold text-[#F4F6F9] truncate">{m.nick}</span>
+                          <span className="font-semibold text-ink truncate">{m.nick}</span>
                         </div>
                         <div className="flex items-center gap-3 font-mono-tabular shrink-0">
                           {ok && (
@@ -1030,12 +1062,12 @@ export function DashboardView({
                               {formatLeetifyRating(ls.leetifyRating)}
                             </span>
                           )}
-                          <span className="text-[#B3BDCB]">
-                            {att.total > 0 ? `${att.pct}% явка` : 'нет отметок'}
+                          <span className="text-ink-muted">
+                            {att.total > 0 ? `${att.pct}%` : '—'}
                           </span>
                         </div>
                       </div>
-                      <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-inset overflow-hidden">
                         <div
                           style={{
                             width: `${att.total > 0 ? att.pct : 0}%`,
@@ -1048,9 +1080,9 @@ export function DashboardView({
                   );
                 })}
                 {!hasAnySteamId && (
-                  <p className="text-[11px] text-[#838FA3] pt-1 flex items-center gap-1.5">
+                  <p className="text-[11px] text-ink-subtle pt-1 flex items-center gap-1.5">
                     <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-                    Привяжите SteamID64 игрокам, чтобы добавить рейтинг Leetify.
+                    {t('team.noStatsYet')}
                   </p>
                 )}
               </ul>
@@ -1062,15 +1094,15 @@ export function DashboardView({
         return (
           <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
-                Маппул
+              <h2 className="font-display text-xl font-semibold text-ink">
+                {t('dash.mapPoolSummary')}
               </h2>
               <button
                 type="button"
                 onClick={onOpenMaps}
                 className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
               >
-                Все 7 карт →
+                {t('dash.openMaps')} →
               </button>
             </div>
 
@@ -1089,7 +1121,7 @@ export function DashboardView({
                         ? 'brand-border'
                         : m.status === 'ban'
                           ? 'border-[#EF4444]/40'
-                          : 'border-white/[0.08]'
+                          : 'border-line'
                     } ${media?.fallbackClass ?? 'bg-[#171A21]'}`}
                   >
                     {media?.image && (
@@ -1116,18 +1148,18 @@ export function DashboardView({
                             ? 'text-[#4ADE80]'
                             : 'text-[#FCA5A5]'
                           : m.status === 'play'
-                            ? 'brand-text'
+                            ? 'text-[#4ADE80]'
                             : m.status === 'ban'
                               ? 'text-[#FCA5A5]'
-                              : 'text-[#B3BDCB]'
+                              : 'text-[#CBD5E1]'
                       }`}
                     >
                       {wr !== null
                         ? `${wr}% (${st.wins}-${st.losses})`
                         : m.status === 'play'
-                          ? 'Играем'
+                          ? t('mapStatus.strong')
                           : m.status === 'ban'
-                            ? 'Бан'
+                            ? t('mapStatus.ban')
                             : '—'}
                     </span>
                   </button>
@@ -1141,22 +1173,22 @@ export function DashboardView({
         return (
           <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
-                Последние результаты
+              <h2 className="font-display text-xl font-semibold text-ink">
+                {t('dash.recentMatches')}
               </h2>
               <button
                 type="button"
                 onClick={onOpenMatches}
                 className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
               >
-                История →
+                {t('dash.openMatches')} →
               </button>
             </div>
 
             {completedMatches.length === 0 ? (
               <div className="py-6 text-center space-y-2">
-                <Trophy className="w-5 h-5 text-[#6E7A8C] mx-auto" />
-                <p className="text-xs text-[#B3BDCB]">Завершённых матчей пока нет.</p>
+                <Trophy className="w-5 h-5 text-ink-subtle mx-auto" />
+                <p className="text-xs text-ink-muted">{t('dash.noRecentMatches')}</p>
               </div>
             ) : (
               <ul className="space-y-2">
@@ -1165,18 +1197,18 @@ export function DashboardView({
                     <button
                       type="button"
                       onClick={() => onOpenMatchDetails(m.id)}
-                      className="w-full rounded-xl bg-[#171A21] hover:bg-[#1E222B] border border-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                      className="w-full rounded-xl bg-surface-elevated hover:bg-surface-raised border border-line px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-semibold text-[#F4F6F9] truncate">
-                          {team.tag} <span className="text-[#6E7A8C] font-normal">vs</span> {m.opponent}
+                        <p className="text-xs sm:text-sm font-semibold text-ink truncate">
+                          {team.tag} <span className="text-ink-subtle font-normal">vs</span> {m.opponent}
                         </p>
-                        <p className="text-[11px] text-[#838FA3] truncate">
-                          {formatRussianDate(m.dateISO)} · {m.mapLabel}
+                        <p className="text-[11px] text-ink-subtle truncate">
+                          {formatLocalizedDate(m.dateISO, lang)} · {m.mapLabel}
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        <p className="font-mono-tabular text-sm font-bold text-[#F4F6F9]">
+                        <p className="font-mono-tabular text-sm font-bold text-ink">
                           {m.ourScore != null && m.opponentScore != null
                             ? `${m.ourScore}:${m.opponentScore}`
                             : '—'}
@@ -1184,17 +1216,17 @@ export function DashboardView({
                         <p
                           className={`text-[10px] font-semibold ${
                             m.result === 'win'
-                              ? 'text-[#4ADE80]'
+                              ? 'text-emerald-600 dark:text-[#4ADE80]'
                               : m.result === 'loss'
-                                ? 'text-[#FCA5A5]'
-                                : 'text-[#B3BDCB]'
+                                ? 'text-red-600 dark:text-[#FCA5A5]'
+                                : 'text-ink-muted'
                           }`}
                         >
                           {m.result === 'win'
-                            ? 'Победа'
+                            ? t('matches.resultWin')
                             : m.result === 'loss'
-                              ? 'Поражение'
-                              : 'Ничья'}
+                              ? t('matches.resultLoss')
+                              : t('matches.resultDraw')}
                         </p>
                       </div>
                     </button>
@@ -1210,32 +1242,32 @@ export function DashboardView({
         return (
           <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
-                Последняя активность
+              <h2 className="font-display text-xl font-semibold text-ink">
+                {t('dash.quickNotes')}
               </h2>
-              <span className="text-xs font-mono-tabular text-[#838FA3]">
+              <span className="text-xs font-mono-tabular text-ink-subtle">
                 {team.activity.length}
               </span>
             </div>
 
             {team.activity.length === 0 ? (
-              <p className="text-sm text-[#B3BDCB] py-4">
-                Здесь будут отображаться события команды: матчи, задачи, замены, демки и обновления маппула.
+              <p className="text-sm text-ink-muted py-4">
+                {t('dash.noAnnouncement')}
               </p>
             ) : (
               <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {team.activity.slice(0, 6).map((entry) => (
                   <li
                     key={entry.id}
-                    className="flex items-start gap-3 p-3 rounded-xl bg-[#171A21]/70 border border-white/[0.05]"
+                    className="flex items-start gap-3 p-3 rounded-xl bg-surface-elevated border border-line"
                   >
-                    <div className="w-7 h-7 rounded-lg bg-[#111318] border border-white/[0.08] flex items-center justify-center shrink-0 mt-0.5">
+                    <div className="w-7 h-7 rounded-lg bg-surface border border-line flex items-center justify-center shrink-0 mt-0.5">
                       <ActivityIconGlyph type={entry.type} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs text-[#F4F6F9] leading-snug">{entry.text}</p>
-                      <p className="text-[11px] text-[#838FA3] mt-0.5">
-                        {entry.actorNick} · {formatRelativeTime(entry.createdAt)}
+                      <p className="text-xs text-ink leading-snug">{entry.text}</p>
+                      <p className="text-[11px] text-ink-subtle mt-0.5">
+                        {entry.actorNick} · {formatRelativeTime(entry.createdAt, locale, t('common.today'), t('common.yesterday'))}
                       </p>
                     </div>
                   </li>
@@ -1263,19 +1295,19 @@ export function DashboardView({
             {isManager && !editMode && (
               <Button variant="secondary" size="md" onClick={() => setEditMode(true)}>
                 <SlidersHorizontal className="w-4 h-4 brand-text" />
-                Настроить
+                {t('dash.customize')}
               </Button>
             )}
             {canManage && !editMode && (
               <Button variant="primary" size="md" onClick={onOpenAddMatch}>
                 <Plus className="w-4 h-4" />
-                Событие
+                {t('matches.newEvent')}
               </Button>
             )}
             {!editMode && (
               <Button variant="secondary" size="md" onClick={() => onOpenSettings('profile')}>
-                <Settings className="w-4 h-4 text-[#B3BDCB]" />
-                Команда
+                <Settings className="w-4 h-4 text-ink-muted" />
+                {t('nav.team')}
               </Button>
             )}
           </>
@@ -1287,17 +1319,17 @@ export function DashboardView({
         <SurfaceCard className="rounded-2xl p-4 sm:p-5 space-y-4 brand-border">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <p className="text-sm font-semibold text-[#F4F6F9]">
-                Настройка главной страницы · {team.name}
+              <p className="text-sm font-semibold text-ink">
+                {t('dash.customize')} · {team.name}
               </p>
-              <p className="text-xs text-[#B3BDCB]">
-                Перетаскивайте виджеты за значок слева или используйте стрелки. Размеры: S (⅓), M (½), L (⅔), XL (вся ширина).
+              <p className="text-xs text-ink-muted">
+                {t('dash.editHint')}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <Button variant="ghost" size="sm" onClick={handleResetLayout}>
                 <RotateCcw className="w-3.5 h-3.5" />
-                Сбросить
+                {t('dash.resetLayout')}
               </Button>
               <Button
                 variant="secondary"
@@ -1307,7 +1339,7 @@ export function DashboardView({
                   setEditMode(false);
                 }}
               >
-                Отмена
+                {t('common.cancel')}
               </Button>
               <Button
                 variant="primary"
@@ -1316,28 +1348,25 @@ export function DashboardView({
                 onClick={handleSaveLayout}
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingLayout ? 'Сохранение...' : 'Сохранить макет'}
+                {savingLayout ? t('common.saving') : t('common.save')}
               </Button>
             </div>
           </div>
 
           {hiddenWidgets.length > 0 && (
-            <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center gap-2">
-              <span className="text-xs text-[#838FA3] mr-1">Скрытые виджеты:</span>
-              {hiddenWidgets.map((hw) => {
-                const meta = catalogById.get(hw.id);
-                return (
-                  <button
-                    key={hw.id}
-                    type="button"
-                    onClick={() => setWidgetVisible(hw.id, true)}
-                    className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg bg-[#171A21] border border-white/10 hover:border-[var(--brand-border)] text-xs font-medium text-[#F4F6F9] cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3 brand-text" />
-                    {meta?.label ?? hw.id}
-                  </button>
-                );
-              })}
+            <div className="pt-3 border-t border-line flex flex-wrap items-center gap-2">
+              <span className="text-xs text-ink-subtle mr-1">{t('dash.addWidget')}:</span>
+              {hiddenWidgets.map((hw) => (
+                <button
+                  key={hw.id}
+                  type="button"
+                  onClick={() => setWidgetVisible(hw.id, true)}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg bg-surface-elevated border border-line hover:border-[var(--brand-border)] text-xs font-medium text-ink cursor-pointer"
+                >
+                  <Plus className="w-3 h-3 brand-text" />
+                  {widgetLabel(hw.id)}
+                </button>
+              ))}
             </div>
           )}
         </SurfaceCard>
@@ -1347,7 +1376,6 @@ export function DashboardView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {visibleWidgets.map((widget, idx) => {
           const spanClass = WIDGET_SIZE_SPAN_CLASS[widget.size] ?? 'lg:col-span-6';
-          const meta = catalogById.get(widget.id);
           const isDropTarget = dragOverId === widget.id && draggedId !== widget.id;
 
           return (
@@ -1390,31 +1418,31 @@ export function DashboardView({
               }
               style={{ animationDelay: `${Math.min(idx * 45, 240)}ms` }}
               className={`${spanClass} stagger-item relative flex flex-col transition-transform ${
-                editMode ? 'rounded-2xl ring-1 ring-white/15 bg-[#0D0F13]/40 p-2 gap-2' : ''
+                editMode ? 'rounded-2xl ring-1 ring-line-strong bg-inset/60 p-2 gap-2' : ''
               } ${isDropTarget ? 'ring-2 ring-[var(--brand-accent)] scale-[1.01]' : ''} ${
                 draggedId === widget.id ? 'opacity-50' : ''
               }`}
             >
               {editMode && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 rounded-xl bg-[#171A21] border border-white/[0.08]">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-surface-elevated border border-line">
                   <div className="flex items-center gap-1.5 min-w-0 cursor-grab active:cursor-grabbing">
-                    <GripVertical className="w-4 h-4 text-[#838FA3] shrink-0" />
-                    <span className="text-xs font-semibold text-[#F4F6F9] truncate">
-                      {meta?.label ?? widget.id}
+                    <GripVertical className="w-4 h-4 text-ink-subtle shrink-0" />
+                    <span className="text-xs font-semibold text-ink truncate">
+                      {widgetLabel(widget.id)}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    <div className="inline-flex items-center rounded-lg bg-[#0D0F13] p-0.5 border border-white/[0.06]">
+                    <div className="inline-flex items-center rounded-lg bg-inset p-0.5 border border-line">
                       {(['sm', 'md', 'lg', 'full'] as DashboardWidgetSize[]).map((sz) => (
                         <button
                           key={sz}
                           type="button"
                           onClick={() => setWidgetSize(widget.id, sz)}
-                          className={`px-1.5 py-0.5 text-[10px] font-mono-tabular font-semibold rounded cursor-pointer ${
+                          className={`px-2 py-1 text-[10px] font-mono-tabular font-semibold rounded cursor-pointer ${
                             widget.size === sz
                               ? 'brand-bg'
-                              : 'text-[#838FA3] hover:text-[#F4F6F9]'
+                              : 'text-ink-subtle hover:text-ink'
                           }`}
                         >
                           {WIDGET_SIZE_LABELS[sz]}
@@ -1425,8 +1453,8 @@ export function DashboardView({
                       type="button"
                       onClick={() => shiftWidget(widget.id, -1)}
                       disabled={idx === 0}
-                      aria-label="Переместить выше"
-                      className="p-1 rounded text-[#B3BDCB] hover:text-[#F4F6F9] disabled:opacity-30 cursor-pointer"
+                      aria-label={t('dash.moveUp')}
+                      className="p-1.5 rounded text-ink-muted hover:text-ink disabled:opacity-30 cursor-pointer"
                     >
                       <ChevronUp className="w-3.5 h-3.5" />
                     </button>
@@ -1434,16 +1462,16 @@ export function DashboardView({
                       type="button"
                       onClick={() => shiftWidget(widget.id, 1)}
                       disabled={idx === visibleWidgets.length - 1}
-                      aria-label="Переместить ниже"
-                      className="p-1 rounded text-[#B3BDCB] hover:text-[#F4F6F9] disabled:opacity-30 cursor-pointer"
+                      aria-label={t('dash.moveDown')}
+                      className="p-1.5 rounded text-ink-muted hover:text-ink disabled:opacity-30 cursor-pointer"
                     >
                       <ChevronDown className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setWidgetVisible(widget.id, false)}
-                      aria-label={`Скрыть виджет ${meta?.label ?? widget.id}`}
-                      className="p-1 rounded text-[#838FA3] hover:text-[#FCA5A5] cursor-pointer"
+                      aria-label={t('dash.hideWidget')}
+                      className="p-1.5 rounded text-ink-subtle hover:text-red-600 dark:hover:text-[#FCA5A5] cursor-pointer"
                     >
                       <EyeOff className="w-3.5 h-3.5" />
                     </button>

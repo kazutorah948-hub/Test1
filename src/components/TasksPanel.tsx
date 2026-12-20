@@ -13,15 +13,9 @@ import {
   CalendarCheck2,
   ListTodo,
 } from 'lucide-react';
-import {
-  TASK_CATEGORY_LABELS,
-  TASK_STATUS_LABELS,
-  type TaskCategory,
-  type TaskStatus,
-  type TeamDetail,
-  type TeamTask,
-} from '../types';
+import type { TaskCategory, TaskStatus, TeamDetail, TeamTask } from '../types';
 import { formatRussianDate } from '../lib/storage';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
 import { Button, PlayerAvatar, SurfaceCard } from './ui';
 
@@ -49,11 +43,7 @@ interface TasksPanelProps {
   onDeleteTask: (taskId: string) => Promise<void>;
 }
 
-const STATUS_COLUMNS: { id: TaskStatus; label: string; toneClass: string }[] = [
-  { id: 'todo', label: 'К выполнению', toneClass: 'text-[#B3BDCB]' },
-  { id: 'in_progress', label: 'В работе', toneClass: 'text-[#FCD34D]' },
-  { id: 'done', label: 'Готово', toneClass: 'text-[#4ADE80]' },
-];
+const ALL_CATEGORIES: TaskCategory[] = ['demo', 'tactics', 'rsvp', 'map', 'general'];
 
 const NEXT_STATUS: Record<TaskStatus, TaskStatus> = {
   todo: 'in_progress',
@@ -64,15 +54,15 @@ const NEXT_STATUS: Record<TaskStatus, TaskStatus> = {
 function CategoryIcon({ category }: { category: TaskCategory }) {
   switch (category) {
     case 'demo':
-      return <Clapperboard className="w-3.5 h-3.5 text-[#FCD34D]" />;
+      return <Clapperboard className="w-3.5 h-3.5 text-amber-600 dark:text-[#FCD34D]" />;
     case 'tactics':
       return <Target className="w-3.5 h-3.5 brand-text" />;
     case 'rsvp':
-      return <CalendarCheck2 className="w-3.5 h-3.5 text-[#4ADE80]" />;
+      return <CalendarCheck2 className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ADE80]" />;
     case 'map':
-      return <MapIcon className="w-3.5 h-3.5 text-[#93C5FD]" />;
+      return <MapIcon className="w-3.5 h-3.5 text-sky-600 dark:text-[#93C5FD]" />;
     default:
-      return <ListTodo className="w-3.5 h-3.5 text-[#B3BDCB]" />;
+      return <ListTodo className="w-3.5 h-3.5 text-ink-muted" />;
   }
 }
 
@@ -83,7 +73,48 @@ export function TasksPanel({
   onUpdateTask,
   onDeleteTask,
 }: TasksPanelProps) {
+  const { t, lang } = usePreferences();
   const tasks = Array.isArray(team.tasks) ? team.tasks : [];
+
+  const categoryLabel = (cat: TaskCategory): string => {
+    switch (cat) {
+      case 'demo':
+        return t('taskCat.demo');
+      case 'tactics':
+        return t('taskCat.tactics');
+      case 'map':
+        return t('maps.title').split(' ')[0] || t('matches.map');
+      case 'rsvp':
+        return t('rsvp.ready');
+      default:
+        return t('taskCat.org');
+    }
+  };
+
+  const statusLabel = (st: TaskStatus): string => {
+    switch (st) {
+      case 'in_progress':
+        return t('taskStatus.in_progress');
+      case 'done':
+        return t('taskStatus.done');
+      default:
+        return t('taskStatus.todo');
+    }
+  };
+
+  const statusColumns: { id: TaskStatus; label: string; toneClass: string }[] = [
+    { id: 'todo', label: t('taskStatus.todo'), toneClass: 'text-ink-muted' },
+    {
+      id: 'in_progress',
+      label: t('taskStatus.in_progress'),
+      toneClass: 'text-amber-600 dark:text-[#FCD34D]',
+    },
+    {
+      id: 'done',
+      label: t('taskStatus.done'),
+      toneClass: 'text-emerald-600 dark:text-[#4ADE80]',
+    },
+  ];
 
   const [assigneeFilter, setAssigneeFilter] = useState<'all' | 'mine' | 'team'>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | TaskCategory>('all');
@@ -104,14 +135,18 @@ export function TasksPanel({
   );
 
   const filteredTasks = useMemo(() => {
-    return tasks.filter((t) => {
-      if (assigneeFilter === 'mine' && t.assigneeMemberId !== team.myMemberId && t.assigneeMemberId !== null) {
+    return tasks.filter((item) => {
+      if (
+        assigneeFilter === 'mine' &&
+        item.assigneeMemberId !== team.myMemberId &&
+        item.assigneeMemberId !== null
+      ) {
         return false;
       }
-      if (assigneeFilter === 'team' && t.assigneeMemberId !== null) {
+      if (assigneeFilter === 'team' && item.assigneeMemberId !== null) {
         return false;
       }
-      if (categoryFilter !== 'all' && t.category !== categoryFilter) {
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) {
         return false;
       }
       return true;
@@ -144,7 +179,7 @@ export function TasksPanel({
     e.preventDefault();
     const cleanedTitle = title.trim();
     if (!cleanedTitle) {
-      setFormError('Укажите название задачи');
+      setFormError(t('tasks.taskTitle'));
       return;
     }
     setBusy(true);
@@ -164,7 +199,7 @@ export function TasksPanel({
       }
       setModalOpen(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Не удалось сохранить задачу');
+      setFormError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setBusy(false);
     }
@@ -182,21 +217,24 @@ export function TasksPanel({
     return task.dueDateISO < todayStr;
   };
 
+  const overduePrefix =
+    lang === 'en' ? 'Overdue · ' : lang === 'de' ? 'Überfällig · ' : lang === 'uk' ? 'Прострочено · ' : 'Просрочено · ';
+
   return (
     <div className="space-y-5">
       {/* Header & Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div
-            className="inline-flex items-center p-1 rounded-xl bg-[#111318] border border-white/[0.08]"
+            className="inline-flex items-center p-1 rounded-xl bg-surface border border-line"
             role="tablist"
-            aria-label="Фильтр задач по исполнителю"
+            aria-label={t('tasks.assignee')}
           >
             {(
               [
-                { id: 'all', label: `Все (${tasks.length})` },
-                { id: 'mine', label: 'Мои и общие' },
-                { id: 'team', label: 'Командные' },
+                { id: 'all', label: `${t('tasks.filterAll')} (${tasks.length})` },
+                { id: 'mine', label: t('tasks.filterMine') },
+                { id: 'team', label: t('tasks.unassigned') },
               ] as const
             ).map((tab) => (
               <button
@@ -205,10 +243,10 @@ export function TasksPanel({
                 role="tab"
                 aria-selected={assigneeFilter === tab.id}
                 onClick={() => setAssigneeFilter(tab.id)}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   assigneeFilter === tab.id
                     ? 'brand-bg'
-                    : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 {tab.label}
@@ -217,15 +255,15 @@ export function TasksPanel({
           </div>
 
           <select
-            aria-label="Фильтр задач по категории"
+            aria-label={t('tasks.category')}
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value as 'all' | TaskCategory)}
-            className="min-h-[40px] px-3 bg-[#111318] border border-white/[0.08] focus:border-[var(--brand-accent)] rounded-xl text-xs font-medium text-[#F4F6F9] outline-none cursor-pointer"
+            className="min-h-[42px] px-3 bg-surface border border-line focus:border-[var(--brand-accent)] rounded-xl text-xs font-medium text-ink outline-none cursor-pointer"
           >
-            <option value="all">Все категории</option>
-            {(Object.keys(TASK_CATEGORY_LABELS) as TaskCategory[]).map((cat) => (
+            <option value="all">{t('common.all')}</option>
+            {ALL_CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
-                {TASK_CATEGORY_LABELS[cat]}
+                {categoryLabel(cat)}
               </option>
             ))}
           </select>
@@ -234,7 +272,7 @@ export function TasksPanel({
         {canManage && (
           <Button variant="primary" size="md" onClick={() => openCreateModal('demo')}>
             <Plus className="w-4 h-4" />
-            Новая задача
+            {t('tasks.newTask')}
           </Button>
         )}
       </div>
@@ -243,44 +281,44 @@ export function TasksPanel({
       {tasks.length === 0 ? (
         <SurfaceCard className="rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
-            <div className="w-11 h-11 rounded-xl bg-[#171A21] border border-white/10 flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-surface-elevated border border-line flex items-center justify-center shrink-0">
               <ListTodo className="w-5 h-5 brand-text" />
             </div>
             <div className="space-y-1">
-              <h3 className="font-display text-2xl font-semibold text-[#F4F6F9]">
-                Доска задач пуста
+              <h3 className="font-display text-2xl font-semibold text-ink">
+                {t('tasks.empty')}
               </h3>
-              <p className="text-sm text-[#B3BDCB]">
-                Ставьте конкретные поручения игрокам: разбор демки, подготовка раскидок, изучение карты или подтверждение участия.
+              <p className="text-sm text-ink-muted">
+                {t('tasks.emptySub')}
               </p>
             </div>
           </div>
           {canManage && (
             <Button variant="primary" size="md" onClick={() => openCreateModal('demo')}>
               <Plus className="w-4 h-4" />
-              Создать задачу
+              {t('tasks.newTask')}
             </Button>
           )}
         </SurfaceCard>
       ) : (
         /* 3-Column Kanban Board */
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-          {STATUS_COLUMNS.map((col) => {
-            const colTasks = filteredTasks.filter((t) => t.status === col.id);
+          {statusColumns.map((col) => {
+            const colTasks = filteredTasks.filter((item) => item.status === col.id);
             return (
               <SurfaceCard key={col.id} className="rounded-2xl p-4 space-y-3">
-                <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08]">
+                <div className="flex items-center justify-between pb-2.5 border-b border-line">
                   <h3 className={`text-sm font-semibold ${col.toneClass}`}>
                     {col.label}
                   </h3>
-                  <span className="font-mono-tabular text-xs text-[#838FA3]">
+                  <span className="font-mono-tabular text-xs text-ink-subtle">
                     {colTasks.length}
                   </span>
                 </div>
 
                 {colTasks.length === 0 ? (
-                  <p className="text-xs text-[#838FA3] py-6 text-center">
-                    Нет задач в этом столбце
+                  <p className="text-xs text-ink-subtle py-6 text-center">
+                    {t('common.empty')}
                   </p>
                 ) : (
                   <ul className="space-y-2.5">
@@ -294,7 +332,7 @@ export function TasksPanel({
                       return (
                         <li
                           key={task.id}
-                          className="rounded-xl bg-[#171A21] border border-white/[0.07] p-3.5 space-y-2.5 hover:border-white/15 transition-colors"
+                          className="rounded-xl bg-surface-elevated border border-line p-3.5 space-y-2.5 hover:border-line-strong transition-colors"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <button
@@ -305,23 +343,23 @@ export function TasksPanel({
                               }
                               title={
                                 interactive
-                                  ? `Перевести в «${TASK_STATUS_LABELS[NEXT_STATUS[task.status]]}»`
-                                  : 'Статус может менять исполнитель или штаб'
+                                  ? statusLabel(NEXT_STATUS[task.status])
+                                  : undefined
                               }
-                              className="flex items-start gap-2 text-left flex-1 min-w-0 cursor-pointer disabled:cursor-default"
+                              className="flex items-start gap-2.5 text-left flex-1 min-w-0 min-h-[36px] py-0.5 cursor-pointer disabled:cursor-default"
                             >
                               {task.status === 'done' ? (
-                                <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0 mt-0.5" />
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-[#4ADE80] shrink-0 mt-0.5" />
                               ) : task.status === 'in_progress' ? (
-                                <Clock className="w-4 h-4 text-[#FCD34D] shrink-0 mt-0.5" />
+                                <Clock className="w-4 h-4 text-amber-600 dark:text-[#FCD34D] shrink-0 mt-0.5" />
                               ) : (
-                                <Circle className="w-4 h-4 text-[#838FA3] shrink-0 mt-0.5" />
+                                <Circle className="w-4 h-4 text-ink-subtle shrink-0 mt-0.5" />
                               )}
                               <span
                                 className={`text-sm font-semibold leading-snug ${
                                   task.status === 'done'
-                                    ? 'text-[#838FA3] line-through'
-                                    : 'text-[#F4F6F9]'
+                                    ? 'text-ink-subtle line-through'
+                                    : 'text-ink'
                                 }`}
                               >
                                 {task.title}
@@ -333,16 +371,16 @@ export function TasksPanel({
                                 <button
                                   type="button"
                                   onClick={() => openEditModal(task)}
-                                  aria-label={`Редактировать задачу ${task.title}`}
-                                  className="p-1.5 rounded-lg text-[#838FA3] hover:text-[#F4F6F9] hover:bg-white/[0.05] cursor-pointer"
+                                  aria-label={`${t('common.edit')} ${task.title}`}
+                                  className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-ink hover:bg-hover cursor-pointer"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => onDeleteTask(task.id)}
-                                  aria-label={`Удалить задачу ${task.title}`}
-                                  className="p-1.5 rounded-lg text-[#838FA3] hover:text-[#FCA5A5] hover:bg-[#EF4444]/10 cursor-pointer"
+                                  aria-label={`${t('common.delete')} ${task.title}`}
+                                  className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-ink-subtle hover:text-red-600 dark:hover:text-[#FCA5A5] hover:bg-red-500/10 cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -351,18 +389,18 @@ export function TasksPanel({
                           </div>
 
                           {task.description && (
-                            <p className="text-xs text-[#B3BDCB] leading-relaxed pl-6">
+                            <p className="text-xs text-ink-muted leading-relaxed pl-6">
                               {task.description}
                             </p>
                           )}
 
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-[11px] text-[#B3BDCB]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-[11px] text-ink-muted">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="inline-flex items-center gap-1 text-[#838FA3]">
+                              <span className="inline-flex items-center gap-1 text-ink-subtle">
                                 <CategoryIcon category={task.category} />
-                                {TASK_CATEGORY_LABELS[task.category]}
+                                {categoryLabel(task.category)}
                               </span>
-                              <span aria-hidden="true" className="text-[#4F5969]">
+                              <span aria-hidden="true" className="text-ink-subtle opacity-50">
                                 ·
                               </span>
                               {assignee ? (
@@ -376,8 +414,8 @@ export function TasksPanel({
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1">
-                                  <Users className="w-3 h-3 text-[#838FA3]" />
-                                  Вся команда
+                                  <Users className="w-3 h-3 text-ink-subtle" />
+                                  {t('tasks.unassigned')}
                                 </span>
                               )}
                             </div>
@@ -385,10 +423,12 @@ export function TasksPanel({
                             {task.dueDateISO && (
                               <span
                                 className={`font-mono-tabular shrink-0 ${
-                                  overdue ? 'text-[#FCA5A5] font-semibold' : 'text-[#838FA3]'
+                                  overdue
+                                    ? 'text-red-600 dark:text-[#FCA5A5] font-semibold'
+                                    : 'text-ink-subtle'
                                 }`}
                               >
-                                {overdue ? 'Просрочено · ' : ''}
+                                {overdue ? overduePrefix : ''}
                                 {formatRussianDate(task.dueDateISO)}
                               </span>
                             )}
@@ -407,14 +447,14 @@ export function TasksPanel({
       {/* Create / Edit Task Modal */}
       {modalOpen && (
         <ModalSheet
-          title={editingTask ? 'Редактировать задачу' : 'Новая задача'}
+          title={editingTask ? t('common.edit') : t('tasks.newTask')}
           titleId="task-modal-title"
           onClose={() => setModalOpen(false)}
         >
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="task-title" className="text-xs font-medium text-[#B3BDCB] block">
-                Название задачи
+              <label htmlFor="task-title" className="text-xs font-medium text-ink-muted block">
+                {t('tasks.taskTitle')}
               </label>
               <input
                 id="task-title"
@@ -425,15 +465,15 @@ export function TasksPanel({
                   setTitle(e.target.value);
                   if (formError) setFormError('');
                 }}
-                placeholder="Например: Посмотреть демку Mirage (CT-сайд)"
-                className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none"
+                placeholder={t('tasks.taskTitlePlaceholder')}
+                className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none"
               />
-              {formError && <p className="text-xs text-[#FCA5A5]">{formError}</p>}
+              {formError && <p className="text-xs text-red-600 dark:text-[#FCA5A5]">{formError}</p>}
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="task-desc" className="text-xs font-medium text-[#B3BDCB] block">
-                Описание (необязательно)
+              <label htmlFor="task-desc" className="text-xs font-medium text-ink-muted block">
+                {t('tasks.description')} ({t('common.optional')})
               </label>
               <textarea
                 id="task-desc"
@@ -441,43 +481,43 @@ export function TasksPanel({
                 value={description}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Что именно нужно сделать или подготовить"
-                className="w-full p-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none resize-none"
+                placeholder={t('tasks.descriptionPlaceholder')}
+                className="w-full p-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none resize-none"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="task-category" className="text-xs font-medium text-[#B3BDCB] block">
-                  Тип задачи
+                <label htmlFor="task-category" className="text-xs font-medium text-ink-muted block">
+                  {t('tasks.category')}
                 </label>
                 <select
                   id="task-category"
                   value={category}
                   onFocus={scrollFieldIntoView}
                   onChange={(e) => setCategory(e.target.value as TaskCategory)}
-                  className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none"
+                  className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none"
                 >
-                  {(Object.keys(TASK_CATEGORY_LABELS) as TaskCategory[]).map((cat) => (
+                  {ALL_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
-                      {TASK_CATEGORY_LABELS[cat]}
+                      {categoryLabel(cat)}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="task-assignee" className="text-xs font-medium text-[#B3BDCB] block">
-                  Исполнитель
+                <label htmlFor="task-assignee" className="text-xs font-medium text-ink-muted block">
+                  {t('tasks.assignee')}
                 </label>
                 <select
                   id="task-assignee"
                   value={assigneeMemberId}
                   onFocus={scrollFieldIntoView}
                   onChange={(e) => setAssigneeMemberId(e.target.value)}
-                  className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none"
+                  className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none"
                 >
-                  <option value="">Вся команда</option>
+                  <option value="">{t('tasks.unassigned')}</option>
                   {team.members.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.nick} ({m.gameRole})
@@ -488,8 +528,8 @@ export function TasksPanel({
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="task-due" className="text-xs font-medium text-[#B3BDCB] block">
-                Срок выполнения (необязательно)
+              <label htmlFor="task-due" className="text-xs font-medium text-ink-muted block">
+                {t('tasks.dueDate')} ({t('common.optional')})
               </label>
               <input
                 id="task-due"
@@ -497,7 +537,7 @@ export function TasksPanel({
                 value={dueDateISO}
                 onFocus={scrollFieldIntoView}
                 onChange={(e) => setDueDateISO(e.target.value)}
-                className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] outline-none"
+                className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink outline-none"
               />
             </div>
 
@@ -508,10 +548,10 @@ export function TasksPanel({
                 onClick={() => setModalOpen(false)}
                 className="flex-1"
               >
-                Отмена
+                {t('common.cancel')}
               </Button>
               <Button type="submit" variant="primary" size="lg" disabled={busy} className="flex-1">
-                {busy ? 'Сохранение...' : editingTask ? 'Сохранить' : 'Создать задачу'}
+                {busy ? t('common.saving') : editingTask ? t('common.save') : t('common.create')}
               </Button>
             </div>
           </form>

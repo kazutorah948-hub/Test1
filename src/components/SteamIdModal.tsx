@@ -6,6 +6,7 @@ import {
   getLeetifyProfileUrl,
   isValidSteamId64Client,
 } from '../lib/leetifyFormat';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
 import { Button } from './ui';
 
@@ -16,6 +17,7 @@ interface SteamIdModalProps {
 }
 
 export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
+  const { t } = usePreferences();
   const [value, setValue] = useState(member.steamId64 ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -31,7 +33,7 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
         await onSave(member.id, null);
         onClose();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Не удалось отвязать SteamID64');
+        setError(err instanceof Error ? err.message : t('app.toast.saveError'));
       } finally {
         setSaving(false);
       }
@@ -39,7 +41,7 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
     }
 
     if (!isValidSteamId64Client(extracted)) {
-      setError('Введите корректный SteamID64 (17 цифр, например 76561198000000000) или ссылку на Steam-профиль.');
+      setError(t('steam.invalid'));
       return;
     }
 
@@ -48,7 +50,7 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
       await onSave(member.id, extracted);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сохранить SteamID64');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setSaving(false);
     }
@@ -61,7 +63,7 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
       await onSave(member.id, null);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось отвязать SteamID64');
+      setError(err instanceof Error ? err.message : t('app.toast.saveError'));
     } finally {
       setSaving(false);
     }
@@ -77,23 +79,19 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <p className="text-xs text-[#A6B0BF] leading-relaxed">
-          Укажите SteamID64 игрока (17 цифр) или вставьте ссылку вида{' '}
-          <span className="font-mono-tabular text-[#F4F6F9]">
-            steamcommunity.com/profiles/7656...
-          </span>
-          . Данные загружаются из Leetify Public CS API только для публичных профилей.
+        <p className="text-xs text-ink-muted leading-relaxed">
+          {t('steam.hint')}
         </p>
 
         {error && (
-          <div className="px-3.5 py-2.5 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 text-xs text-[#FCA5A5]">
+          <div className="px-3.5 py-2.5 rounded-xl border border-red-500/35 bg-red-500/10 text-xs text-red-600 dark:text-[#FCA5A5]">
             {error}
           </div>
         )}
 
         <div className="space-y-1.5">
-          <label htmlFor="steamid-input" className="text-xs font-medium text-[#A6B0BF] block">
-            SteamID64
+          <label htmlFor="steamid-input" className="text-xs font-medium text-ink-muted block">
+            {t('steam.label')}
           </label>
           <input
             id="steamid-input"
@@ -105,8 +103,8 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
               setValue(e.target.value);
               setError('');
             }}
-            placeholder="76561198000000000"
-            className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-[#F4F6F9] placeholder:text-[#6B7482] outline-none"
+            placeholder={t('steam.placeholder')}
+            className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm font-mono-tabular text-ink placeholder:text-ink-subtle outline-none"
           />
           {previewValid && (
             <a
@@ -116,7 +114,7 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
               className="inline-flex items-center gap-1 text-[11px] brand-text hover:underline pt-1"
             >
               <ExternalLink className="w-3 h-3" />
-              Открыть профиль на Leetify
+              {t('leetify.openProfile')}
             </a>
           )}
         </div>
@@ -129,7 +127,7 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
               disabled={saving}
               onClick={handleUnlink}
               className="px-3.5"
-              title="Отвязать SteamID64"
+              title={t('steam.unlink')}
             >
               <Trash2 className="w-4 h-4" />
             </Button>
@@ -141,10 +139,10 @@ export function SteamIdModal({ member, onSave, onClose }: SteamIdModalProps) {
             onClick={onClose}
             className="flex-1"
           >
-            Отмена
+            {t('common.cancel')}
           </Button>
           <Button type="submit" variant="primary" size="lg" disabled={saving} className="flex-1">
-            {saving ? 'Сохранение...' : 'Сохранить'}
+            {saving ? t('common.saving') : t('common.save')}
           </Button>
         </div>
       </form>

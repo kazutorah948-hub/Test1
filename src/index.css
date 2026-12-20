@@ -1,42 +1,46 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
+@theme inline {
   --font-display: "Oswald", sans-serif;
   --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
-  --color-canvas: #0a0b0e;
-  --color-surface: #111318;
-  --color-surface-elevated: #171a21;
-  --color-surface-raised: #1e222b;
-  --color-line: rgba(255, 255, 255, 0.075);
-  --color-line-strong: rgba(255, 255, 255, 0.14);
-  --color-ink: #f4f6f9;
-  --color-ink-muted: #b3bdcb;
-  --color-ink-subtle: #838fa3;
+  --color-canvas: var(--ui-canvas);
+  --color-surface: var(--ui-surface);
+  --color-surface-elevated: var(--ui-elevated);
+  --color-surface-raised: var(--ui-raised);
+  --color-inset: var(--ui-inset);
+  --color-line: var(--ui-line);
+  --color-line-strong: var(--ui-line-strong);
+  --color-hover: var(--ui-hover);
+  --color-ink: var(--ui-ink);
+  --color-ink-muted: var(--ui-ink-muted);
+  --color-ink-subtle: var(--ui-ink-subtle);
 
-  --color-win: #22c55e;
-  --color-loss: #ef4444;
-  --color-warn: #f59e0b;
+  --color-win: var(--ui-win);
+  --color-loss: var(--ui-loss);
+  --color-warn: var(--ui-warn);
 }
 
 /* Smoothly interpolatable adaptive team brand tokens */
 @property --brand-accent {
   syntax: "<color>";
   inherits: true;
-  initial-value: #dce4ee;
+  initial-value: #181d27;
 }
 @property --brand-accent-secondary {
   syntax: "<color>";
   inherits: true;
-  initial-value: #8ca0b8;
+  initial-value: #475569;
 }
 @property --brand-accent-hover {
   syntax: "<color>";
   inherits: true;
-  initial-value: #eff3f8;
+  initial-value: #273041;
 }
 
+/* Light theme (default :root) */
 :root {
   --tg-viewport-height: 100dvh;
   --tg-viewport-stable-height: 100dvh;
@@ -68,7 +72,80 @@
     calc(var(--tg-safe-right) + var(--tg-content-safe-right))
   );
 
+  /* Semantic surfaces — crisp editorial light graphite */
+  --ui-canvas: #f4f6f9;
+  --ui-surface: #ffffff;
+  --ui-elevated: #f0f3f8;
+  --ui-raised: #e4e9f2;
+  --ui-inset: #edf1f7;
+  --ui-hover: rgba(15, 20, 29, 0.045);
+  --ui-line: rgba(15, 20, 29, 0.09);
+  --ui-line-strong: rgba(15, 20, 29, 0.16);
+  --ui-ink: #0f141d;
+  --ui-ink-muted: #495467;
+  --ui-ink-subtle: #667387;
+  --ui-glass: rgba(255, 255, 255, 0.86);
+  --ui-glass-border: rgba(15, 20, 29, 0.1);
+  --ui-shadow-card: 0 8px 28px rgba(15, 23, 42, 0.07);
+  --ui-shadow-nav: 0 12px 32px rgba(15, 23, 42, 0.1);
+  --ui-shimmer-a: rgba(15, 20, 29, 0.04);
+  --ui-shimmer-b: rgba(15, 20, 29, 0.09);
+  --ui-scroll-thumb: rgba(15, 20, 29, 0.16);
+  --ui-scroll-thumb-hover: rgba(15, 20, 29, 0.28);
+
+  --ui-win: #15803d;
+  --ui-loss: #dc2626;
+  --ui-warn: #b45309;
+
   /* Neutral default adaptive brand tokens (overridden dynamically per team) */
+  --brand-accent: #181d27;
+  --brand-accent-secondary: #475569;
+  --brand-accent-hover: #273041;
+  --brand-accent-ink: #ffffff;
+  --brand-accent-soft: rgba(24, 29, 39, 0.06);
+  --brand-accent-soft-strong: rgba(24, 29, 39, 0.12);
+  --brand-border: rgba(24, 29, 39, 0.2);
+  --brand-glow: rgba(51, 65, 85, 0.1);
+  --brand-gradient: rgba(71, 85, 105, 0.06);
+
+  /* Fixed semantic colors */
+  --status-win: #16a34a;
+  --status-loss: #dc2626;
+  --status-warn: #d97706;
+
+  color-scheme: light;
+  transition:
+    --brand-accent 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    --brand-accent-secondary 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    --brand-accent-hover 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Dark graphite theme */
+.dark {
+  --ui-canvas: #0a0b0e;
+  --ui-surface: #111318;
+  --ui-elevated: #171a21;
+  --ui-raised: #1e222b;
+  --ui-inset: #0d0f13;
+  --ui-hover: rgba(255, 255, 255, 0.045);
+  --ui-line: rgba(255, 255, 255, 0.08);
+  --ui-line-strong: rgba(255, 255, 255, 0.15);
+  --ui-ink: #f4f6f9;
+  --ui-ink-muted: #b3bdcb;
+  --ui-ink-subtle: #838fa3;
+  --ui-glass: rgba(15, 17, 23, 0.84);
+  --ui-glass-border: rgba(255, 255, 255, 0.09);
+  --ui-shadow-card: 0 8px 32px rgba(0, 0, 0, 0.32);
+  --ui-shadow-nav: 0 14px 40px rgba(0, 0, 0, 0.48);
+  --ui-shimmer-a: rgba(255, 255, 255, 0.04);
+  --ui-shimmer-b: rgba(255, 255, 255, 0.085);
+  --ui-scroll-thumb: rgba(255, 255, 255, 0.12);
+  --ui-scroll-thumb-hover: rgba(255, 255, 255, 0.22);
+
+  --ui-win: #4ade80;
+  --ui-loss: #fca5a5;
+  --ui-warn: #fcd34d;
+
   --brand-accent: #dce4ee;
   --brand-accent-secondary: #8ca0b8;
   --brand-accent-hover: #eff3f8;
@@ -79,16 +156,11 @@
   --brand-glow: rgba(140, 160, 184, 0.16);
   --brand-gradient: rgba(140, 160, 184, 0.09);
 
-  /* Fixed semantic colors (independent of team brand) */
   --status-win: #22c55e;
   --status-loss: #ef4444;
   --status-warn: #f59e0b;
 
   color-scheme: dark;
-  transition:
-    --brand-accent 480ms cubic-bezier(0.16, 1, 0.3, 1),
-    --brand-accent-secondary 480ms cubic-bezier(0.16, 1, 0.3, 1),
-    --brand-accent-hover 480ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 html,
@@ -97,8 +169,8 @@ body {
   padding: 0;
   width: 100%;
   max-width: 100%;
-  background-color: #0a0b0e;
-  color: #f4f6f9;
+  background-color: var(--ui-canvas);
+  color: var(--ui-ink);
   font-family: var(--font-sans);
   min-height: var(--app-height, 100dvh);
   overflow-x: clip;
@@ -169,8 +241,8 @@ body {
 }
 
 .surface-card {
-  background-color: #111318;
-  border: 1px solid rgba(255, 255, 255, 0.075);
+  background-color: var(--ui-surface);
+  border: 1px solid var(--ui-line);
   border-radius: 12px;
   transition:
     border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -181,16 +253,16 @@ body {
 
 .surface-card-interactive:hover {
   border-color: var(--brand-border);
-  background-color: #14171e;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.32), 0 0 0 1px var(--brand-accent-soft);
+  background-color: var(--ui-elevated);
+  box-shadow: var(--ui-shadow-card), 0 0 0 1px var(--brand-accent-soft);
 }
 
 .glass-nav {
-  background-color: rgba(15, 17, 23, 0.82);
+  background-color: var(--ui-glass);
   backdrop-filter: blur(20px) saturate(140%);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.48);
+  border: 1px solid var(--ui-glass-border);
+  box-shadow: var(--ui-shadow-nav);
 }
 
 .pb-safe {
@@ -225,19 +297,20 @@ body {
 }
 
 .header-safe-top {
-  padding-top: calc(0.625rem + var(--safe-top));
+  padding-top: calc(0.5rem + var(--safe-top));
 }
 
 .dock-safe-bottom {
-  padding-bottom: calc(0.75rem + var(--safe-bottom));
+  padding-bottom: calc(0.5rem + var(--safe-bottom));
 }
 
 .main-safe-pad {
-  padding-top: calc(4.75rem + var(--safe-top));
-  padding-bottom: calc(6rem + var(--safe-bottom));
+  padding-top: calc(4.5rem + var(--safe-top));
+  padding-bottom: calc(5.75rem + var(--safe-bottom));
 }
 @media (min-width: 1024px) {
   .main-safe-pad {
+    padding-top: calc(4.75rem + var(--safe-top));
     padding-bottom: calc(3rem + var(--safe-bottom));
   }
 }
@@ -277,7 +350,7 @@ body {
   overscroll-behavior: contain;
 }
 
-/* Smooth view & card entrance animations (compositor-only, backwards fill avoids trapping fixed children) */
+/* Smooth view & card entrance animations */
 .view-enter {
   animation: viewReveal 300ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
@@ -297,9 +370,9 @@ body {
 .skeleton-shimmer {
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.04) 25%,
-    rgba(255, 255, 255, 0.085) 50%,
-    rgba(255, 255, 255, 0.04) 75%
+    var(--ui-shimmer-a) 25%,
+    var(--ui-shimmer-b) 50%,
+    var(--ui-shimmer-a) 75%
   );
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
@@ -365,14 +438,14 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--ui-scroll-thumb);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--ui-scroll-thumb-hover);
 }
 
-/* Hide scrollbars on horizontal pill strips */
+/* Hide scrollbars on horizontal strips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

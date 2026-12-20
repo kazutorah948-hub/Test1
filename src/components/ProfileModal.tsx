@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { PLAYER_ROLES } from '../types';
+import { usePreferences } from '../contexts/PreferencesContext';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
 import { Button } from './ui';
 
@@ -18,6 +19,7 @@ export function ProfileModal({
   onSave,
   onClose,
 }: ProfileModalProps) {
+  const { t } = usePreferences();
   const [nick, setNick] = useState(currentNick);
   const [role, setRole] = useState(currentRole);
   const [error, setError] = useState('');
@@ -28,11 +30,11 @@ export function ProfileModal({
     e.preventDefault();
     const cleaned = nick.trim();
     if (!cleaned) {
-      setError('Введите ваш никнейм');
+      setError(t('profile.nicknamePlaceholder'));
       return;
     }
     if (cleaned.length > 24) {
-      setError('Максимум 24 символа');
+      setError('Max 24');
       return;
     }
     onSave(cleaned, role);
@@ -42,7 +44,7 @@ export function ProfileModal({
 
   return (
     <ModalSheet
-      title="Профиль игрока"
+      title={t('profile.title')}
       titleId="profile-modal-title"
       maxWidthClass="sm:max-w-sm"
       onClose={onClose}
@@ -51,9 +53,9 @@ export function ProfileModal({
         <div className="space-y-1.5">
           <label
             htmlFor="profile-nick"
-            className="text-xs font-medium text-[#A6B0BF] block"
+            className="text-xs font-medium text-ink-muted block"
           >
-            Никнейм
+            {t('profile.nickname')}
           </label>
           <input
             id="profile-nick"
@@ -64,26 +66,26 @@ export function ProfileModal({
               setNick(e.target.value);
               if (error) setError('');
             }}
-            placeholder="Ваш ник в CS2"
+            placeholder={t('profile.nicknamePlaceholder')}
             maxLength={24}
-            className="w-full min-h-[46px] px-3.5 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] placeholder:text-[#6B7482] outline-none transition-colors"
+            className="w-full min-h-[46px] px-3.5 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink placeholder:text-ink-subtle outline-none transition-colors"
           />
-          {error && <p className="text-xs text-[#FCA5A5]">{error}</p>}
+          {error && <p className="text-xs text-red-600 dark:text-[#FCA5A5]">{error}</p>}
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="profile-role"
-            className="text-xs font-medium text-[#A6B0BF] block"
+            className="text-xs font-medium text-ink-muted block"
           >
-            Игровая роль
+            {t('profile.gameRole')}
           </label>
           <select
             id="profile-role"
             value={role}
             onFocus={scrollFieldIntoView}
             onChange={(e) => setRole(e.target.value)}
-            className="w-full min-h-[46px] px-3 bg-[#171A21] border border-white/10 focus:border-[var(--brand-accent)] rounded-xl text-sm text-[#F4F6F9] outline-none transition-colors"
+            className="w-full min-h-[46px] px-3 bg-surface-elevated border border-line focus:border-[var(--brand-accent)] rounded-xl text-sm text-ink outline-none transition-colors"
           >
             {PLAYER_ROLES.map((item) => (
               <option key={item} value={item}>
@@ -93,16 +95,16 @@ export function ProfileModal({
           </select>
         </div>
 
-        <p className="text-xs text-[#6B7482] leading-relaxed">
-          Ник и роль синхронизируются с составом команды и вашими ответами на матчи.
+        <p className="text-xs text-ink-subtle leading-relaxed">
+          {t('profile.subtitle')}
         </p>
 
         <div className="pt-2 flex gap-2.5">
           <Button variant="secondary" size="lg" onClick={onClose} className="flex-1">
-            Отмена
+            {t('common.cancel')}
           </Button>
           <Button type="submit" variant="primary" size="lg" className="flex-1">
-            Сохранить
+            {t('common.save')}
           </Button>
         </div>
       </form>
