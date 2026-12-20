@@ -18,6 +18,7 @@ import {
   type TeamSummary,
 } from '../types';
 import { TeamLogo } from './TeamLogo';
+import { FullscreenButton } from './FullscreenButton';
 
 interface NavItem {
   id: TabId;
@@ -43,6 +44,7 @@ interface FloatingNavProps {
   onOpenCreateTeam: () => void;
   onOpenJoinTeam: () => void;
   onOpenProfile: () => void;
+  onToast?: (msg: string) => void;
 }
 
 export function FloatingNav({
@@ -55,6 +57,7 @@ export function FloatingNav({
   onOpenCreateTeam,
   onOpenJoinTeam,
   onOpenProfile,
+  onToast,
 }: FloatingNavProps) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
@@ -259,8 +262,8 @@ export function FloatingNav({
             </div>
           </nav>
 
-          {/* Right Profile Trigger */}
-          <div className="pointer-events-auto">
+          {/* Right Profile Trigger + Desktop Fullscreen toggle */}
+          <div className="pointer-events-auto flex items-center gap-2">
             <button
               type="button"
               onClick={onOpenProfile}
@@ -274,6 +277,7 @@ export function FloatingNav({
               </span>
               <Pencil className="w-3 h-3 text-[#A6B0BF] shrink-0" />
             </button>
+            <FullscreenButton onError={onToast} />
           </div>
         </div>
       </header>

@@ -177,13 +177,13 @@ body {
   overscroll-behavior: contain;
 }
 
-/* Smooth view & card entrance animations (compositor-only) */
+/* Smooth view & card entrance animations (compositor-only, backwards fill avoids trapping fixed children) */
 .view-enter {
-  animation: viewReveal 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: viewReveal 300ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .stagger-item {
-  animation: cardReveal 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cardReveal 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .sheet-backdrop {

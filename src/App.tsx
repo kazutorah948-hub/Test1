@@ -37,6 +37,7 @@ import { DemosView } from './components/DemosView';
 import { TeamSettingsView } from './components/TeamSettingsView';
 import { OnboardingView } from './components/OnboardingView';
 import { ProfileModal } from './components/ProfileModal';
+import { FullscreenButton } from './components/FullscreenButton';
 import { Button, DashboardSkeleton } from './components/ui';
 
 const MAP_CYCLE: Record<MapStatus, MapStatus> = {
@@ -331,15 +332,22 @@ export default function App() {
             <span className="font-display text-xl font-bold tracking-tight text-[#F4F6F9]">
               {activeTeam ? activeTeam.name : 'CS2 Team Tracker'}
             </span>
-            {activeTeam && (
-              <button
-                type="button"
-                onClick={() => setOnboardingOverlay(null)}
-                className="text-xs font-semibold text-[#A6B0BF] hover:text-[#F4F6F9] cursor-pointer"
-              >
-                К команде
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {activeTeam && (
+                <button
+                  type="button"
+                  onClick={() => setOnboardingOverlay(null)}
+                  className="text-xs font-semibold text-[#A6B0BF] hover:text-[#F4F6F9] cursor-pointer"
+                >
+                  К команде
+                </button>
+              )}
+              <FullscreenButton
+                size="compact"
+                onError={showToast}
+                className="hidden lg:flex"
+              />
+            </div>
           </div>
         </header>
 
@@ -386,6 +394,7 @@ export default function App() {
         onOpenCreateTeam={() => setOnboardingOverlay('create')}
         onOpenJoinTeam={() => setOnboardingOverlay('join')}
         onOpenProfile={() => setIsProfileOpen(true)}
+        onToast={showToast}
       />
 
       {/* Main Content */}
