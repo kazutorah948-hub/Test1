@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Plus,
   Settings,
@@ -9,31 +9,67 @@ import {
   CalendarDays,
   Users,
   Clapperboard,
-  Map,
+  Map as MapIcon,
   Shield,
   Activity as ActivityIcon,
+  SlidersHorizontal,
+  GripVertical,
+  RotateCcw,
+  Save,
+  EyeOff,
+  ChevronUp,
+  ChevronDown,
+  ListTodo,
+  CheckCircle2,
+  Circle,
+  Trophy,
+  BarChart3,
 } from 'lucide-react';
 import {
+  MATCH_TYPE_LABELS,
+  TASK_CATEGORY_LABELS,
   type ActivityType,
+  type DashboardWidgetConfig,
+  type DashboardWidgetId,
+  type DashboardWidgetSize,
+  type LeetifyPlayerSummary,
   type MatchItem,
   type RsvpStatus,
+  type TaskStatus,
   type TeamDetail,
 } from '../types';
 import { formatRussianDate } from '../lib/storage';
+import { api } from '../lib/api';
+import {
+  DEFAULT_DASHBOARD_LAYOUT,
+  WIDGET_CATALOG,
+  WIDGET_SIZE_LABELS,
+  WIDGET_SIZE_SPAN_CLASS,
+  normalizeDashboardLayout,
+} from '../lib/dashboardLayout';
+import {
+  formatLeetifyRating,
+  formatPremierRating,
+  getLeetifyRatingColorClass,
+} from '../lib/leetifyFormat';
 import { TeamBanner } from './TeamBanner';
 import { TeamLogo } from './TeamLogo';
-import { AnimatedNumber, Button, PlayerAvatar, SurfaceCard } from './ui';
+import { AnimatedNumber, Button, MAP_MEDIA, PlayerAvatar, SurfaceCard } from './ui';
 
 const HERO_ARENA_IMAGE = '/src/assets/images/hero_match_arena_1797697694626.jpg';
 
 interface DashboardViewProps {
   team: TeamDetail;
   canManage: boolean;
+  isManager: boolean;
   onSetRsvp: (matchId: string, playerId: string, status: RsvpStatus) => void;
+  onSaveDashboardLayout: (layout: DashboardWidgetConfig[]) => Promise<void>;
+  onToggleTaskStatus: (taskId: string, nextStatus: TaskStatus) => void;
   onOpenMatchDetails: (matchId: string) => void;
   onOpenAddMatch: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (subTab?: 'profile' | 'roster' | 'stats' | 'tasks' | 'invites' | 'settings') => void;
   onOpenMatches: () => void;
+  onOpenMaps: () => void;
 }
 
 const RSVP_LABELS: Record<RsvpStatus, string> = {
@@ -43,19 +79,25 @@ const RSVP_LABELS: Record<RsvpStatus, string> = {
   pending: 'Ожидается',
 };
 
+const NEXT_TASK_STATUS: Record<TaskStatus, TaskStatus> = {
+  todo: 'in_progress',
+  in_progress: 'done',
+  done: 'todo',
+};
+
 function parseMatchDateTime(match: MatchItem): number {
   const [y, m, d] = match.dateISO.split('-').map(Number);
   const [hh, mm] = (match.time || '20:00').split(':').map(Number);
   return new Date(y || 2026, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0).getTime();
 }
 
-function formatCountdown(targetMs: number, nowMs: number): {
-  days: number;
-  hours: number;
-  minutes: number;
-  seconds: number;
-  started: boolean;
-} {
+function toISODate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function formatCountdown(targetMs: number, nowMs: number) {
   const diff = targetMs - nowMs;
   if (diff <= 0) {
     return { days: 0, hours: 0, minutes: 0, seconds: 0, started: true };
@@ -91,28 +133,82 @@ function ActivityIconGlyph({ type }: { type: ActivityType }) {
     case 'demo':
       return <Clapperboard className="w-3.5 h-3.5 text-[#FCD34D]" />;
     case 'map':
-      return <Map className="w-3.5 h-3.5 text-[#6EE7B7]" />;
+      return <MapIcon className="w-3.5 h-3.5 text-[#6EE7B7]" />;
+    case 'task':
+      return <ListTodo className="w-3.5 h-3.5 brand-text" />;
     case 'team':
       return <Shield className="w-3.5 h-3.5 brand-text" />;
     default:
-      return <ActivityIcon className="w-3.5 h-3.5 text-[#A6B0BF]" />;
+      return <ActivityIcon className="w-3.5 h-3.5 text-[#B3BDCB]" />;
   }
 }
 
 export function DashboardView({
   team,
   canManage,
+  isManager,
   onSetRsvp,
+  onSaveDashboardLayout,
+  onToggleTaskStatus,
   onOpenMatchDetails,
   onOpenAddMatch,
   onOpenSettings,
   onOpenMatches,
+  onOpenMaps,
 }: DashboardViewProps) {
   const [heroFailed, setHeroFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  // Lazy, non-blocking Leetify summary fetch for ratings inside roster slots & player form widget
+  const [leetifyMap, setLeetifyMap] = useState<Record<string, LeetifyPlayerSummary>>({});
+  const hasAnySteamId = useMemo(
+    () => team.members.some((m) => Boolean(m.steamId64)),
+    [team.members]
+  );
+
+  useEffect(() => {
+    if (!hasAnySteamId) {
+      setLeetifyMap({});
+      return;
+    }
+    let cancelled = false;
+    api
+      .getTeamLeetify(team.id, false)
+      .then((res) => {
+        if (cancelled) return;
+        const map: Record<string, LeetifyPlayerSummary> = {};
+        for (const p of res.players) map[p.memberId] = p;
+        setLeetifyMap(map);
+      })
+      .catch(() => {
+        // Silent — dashboard stays completely usable without Leetify
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [team.id, hasAnySteamId]);
+
+  // Modular dashboard layout editing state
+  const [layout, setLayout] = useState<DashboardWidgetConfig[]>(() =>
+    normalizeDashboardLayout(team.dashboardLayout)
+  );
+  const [editMode, setEditMode] = useState(false);
+  const [savingLayout, setSavingLayout] = useState(false);
+  const [draggedId, setDraggedId] = useState<DashboardWidgetId | null>(null);
+  const [dragOverId, setDragOverId] = useState<DashboardWidgetId | null>(null);
+
+  useEffect(() => {
+    if (!editMode) {
+      setLayout(normalizeDashboardLayout(team.dashboardLayout));
+    }
+  }, [team.dashboardLayout, editMode]);
+
   const mainRoster = useMemo(
     () => team.members.filter((m) => m.squad === 'main'),
+    [team.members]
+  );
+  const benchRoster = useMemo(
+    () => team.members.filter((m) => m.squad === 'bench'),
     [team.members]
   );
 
@@ -136,7 +232,20 @@ export function DashboardView({
     return () => window.clearInterval(id);
   }, [nextMatch]);
 
-  // Real computed stats merged cleanly with manually set base stats
+  // Week schedule (next 7 days including today)
+  const weekEvents = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const startISO = toISODate(start);
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    const endISO = toISODate(end);
+    return team.matches
+      .filter((m) => m.dateISO >= startISO && m.dateISO <= endISO)
+      .sort((a, b) => parseMatchDateTime(a) - parseMatchDateTime(b));
+  }, [team.matches]);
+
+  // Real computed stats merged cleanly with manual stats
   const computedStats = useMemo(() => {
     const manualWins = team.stats.wins;
     const manualLosses = team.stats.losses;
@@ -167,6 +276,20 @@ export function DashboardView({
     return { wins, losses, total, winrate, streak };
   }, [completedMatches, team.stats]);
 
+  const mapStats = useMemo(() => {
+    const agg: Record<string, { played: number; wins: number; losses: number }> = {};
+    for (const m of completedMatches) {
+      if (!Array.isArray(m.playedMaps)) continue;
+      for (const pm of m.playedMaps) {
+        if (!agg[pm.mapId]) agg[pm.mapId] = { played: 0, wins: 0, losses: 0 };
+        agg[pm.mapId].played++;
+        if (pm.ourScore > pm.opponentScore) agg[pm.mapId].wins++;
+        else if (pm.ourScore < pm.opponentScore) agg[pm.mapId].losses++;
+      }
+    }
+    return agg;
+  }, [completedMatches]);
+
   const getPlayerAttendance = (memberId: string): { pct: number; total: number } => {
     const recorded = team.matches.filter(
       (m) => m.responses[memberId] && m.responses[memberId] !== 'pending'
@@ -178,10 +301,67 @@ export function DashboardView({
     return { pct: Math.round((positive / recorded.length) * 100), total: recorded.length };
   };
 
+  const tasks = Array.isArray(team.tasks) ? team.tasks : [];
+  const activeTasks = tasks.filter((t) => t.status !== 'done');
+  const membersById = useMemo(
+    () => new Map(team.members.map((m) => [m.id, m])),
+    [team.members]
+  );
+
+  // Layout mutation helpers
+  const moveWidgetById = (fromId: DashboardWidgetId, toId: DashboardWidgetId) => {
+    if (fromId === toId) return;
+    setLayout((prev) => {
+      const fromIdx = prev.findIndex((w) => w.id === fromId);
+      const toIdx = prev.findIndex((w) => w.id === toId);
+      if (fromIdx < 0 || toIdx < 0) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const shiftWidget = (id: DashboardWidgetId, dir: -1 | 1) => {
+    setLayout((prev) => {
+      const visibleIds = prev.filter((w) => w.visible).map((w) => w.id);
+      const vIdx = visibleIds.indexOf(id);
+      const targetId = visibleIds[vIdx + dir];
+      if (!targetId) return prev;
+      const fromIdx = prev.findIndex((w) => w.id === id);
+      const toIdx = prev.findIndex((w) => w.id === targetId);
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const setWidgetSize = (id: DashboardWidgetId, size: DashboardWidgetSize) => {
+    setLayout((prev) => prev.map((w) => (w.id === id ? { ...w, size } : w)));
+  };
+
+  const setWidgetVisible = (id: DashboardWidgetId, visible: boolean) => {
+    setLayout((prev) => prev.map((w) => (w.id === id ? { ...w, visible } : w)));
+  };
+
+  const handleSaveLayout = async () => {
+    setSavingLayout(true);
+    try {
+      await onSaveDashboardLayout(layout);
+      setEditMode(false);
+    } finally {
+      setSavingLayout(false);
+    }
+  };
+
+  const handleResetLayout = () => {
+    setLayout(DEFAULT_DASHBOARD_LAYOUT.map((w) => ({ ...w })));
+  };
+
   const nextCountdown = nextMatch
     ? formatCountdown(parseMatchDateTime(nextMatch), nowMs)
     : null;
-
   const readyCount = nextMatch
     ? mainRoster.filter((m) => (nextMatch.responses[m.id] ?? 'pending') === 'ready').length
     : 0;
@@ -189,494 +369,1092 @@ export function DashboardView({
     ? (nextMatch.responses[team.myMemberId] ?? 'pending')
     : 'pending';
 
+  const visibleWidgets = layout.filter((w) => w.visible);
+  const hiddenWidgets = layout.filter((w) => !w.visible);
+  const catalogById = useMemo(
+    () => new Map(WIDGET_CATALOG.map((w) => [w.id, w])),
+    []
+  );
+
+  // Widget renderers
+  const renderWidgetBody = (id: DashboardWidgetId): ReactNode => {
+    switch (id) {
+      case 'next_match':
+        return (
+          <article className="relative h-full overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111318] flex flex-col justify-between shadow-[0_14px_40px_rgba(0,0,0,0.42)]">
+            {nextMatch ? (
+              <>
+                {!heroFailed && (
+                  <img
+                    src={HERO_ARENA_IMAGE}
+                    alt="Арена ближайшего матча"
+                    referrerPolicy="no-referrer"
+                    onError={() => setHeroFailed(true)}
+                    className="absolute inset-0 w-full h-full object-cover object-center opacity-30 pointer-events-none"
+                  />
+                )}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, rgba(10,11,14,0.62) 0%, rgba(17,19,24,0.88) 58%, rgba(17,19,24,0.98) 100%)',
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 58% 65% at 88% 12%, var(--brand-glow), transparent 66%)',
+                  }}
+                />
+
+                <div className="relative z-10 p-5 sm:p-6 flex flex-col justify-between gap-5 h-full">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="text-xs text-[#B3BDCB] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="font-semibold text-[#F4F6F9]">Ближайшее событие</span>
+                      <span aria-hidden="true" className="text-[#6E7A8C]">·</span>
+                      <span className={nextMatch.type === 'official' || nextMatch.type === 'tournament' ? 'brand-text font-medium' : ''}>
+                        {MATCH_TYPE_LABELS[nextMatch.type] ?? nextMatch.type}
+                      </span>
+                      <span aria-hidden="true" className="text-[#6E7A8C]">·</span>
+                      <span className="font-mono-tabular">{nextMatch.format}</span>
+                      <span aria-hidden="true" className="text-[#6E7A8C]">·</span>
+                      <span>
+                        {formatRussianDate(nextMatch.dateISO)}, {nextMatch.time}
+                      </span>
+                    </div>
+
+                    {nextCountdown && (
+                      <div className="font-mono-tabular text-xs font-semibold text-[#F4F6F9] bg-[#0A0B0E]/75 border border-white/10 rounded-lg px-3 py-1.5 inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0">
+                        {nextCountdown.started ? (
+                          <span className="text-[#F59E0B]">Событие началось</span>
+                        ) : (
+                          <>
+                            <span className="text-[#B3BDCB] font-normal">До старта:</span>
+                            {nextCountdown.days > 0 && <span>{nextCountdown.days}д</span>}
+                            <span>{String(nextCountdown.hours).padStart(2, '0')}ч</span>
+                            <span>{String(nextCountdown.minutes).padStart(2, '0')}м</span>
+                            <span className="brand-text">
+                              {String(nextCountdown.seconds).padStart(2, '0')}с
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Matchup */}
+                  <div className="flex items-center justify-between gap-3 sm:gap-5 py-1">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <TeamLogo
+                        name={team.name}
+                        tag={team.tag}
+                        logoUrl={team.logoUrl}
+                        sizeClass="w-12 h-12 sm:w-14 sm:h-14"
+                        textClass="text-lg sm:text-xl"
+                        roundedClass="rounded-2xl"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-display text-xl sm:text-2xl font-bold text-[#F4F6F9] truncate leading-tight">
+                          {team.name}
+                        </p>
+                        <p className="text-[11px] font-mono-tabular text-[#B3BDCB] mt-0.5">
+                          {team.tag}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="text-center shrink-0 px-1">
+                      <span className="font-display text-sm sm:text-base font-semibold tracking-widest text-[#6E7A8C]">
+                        VS
+                      </span>
+                      <p className="text-[11px] text-[#B3BDCB] mt-0.5 max-w-[130px] truncate hidden sm:block">
+                        {nextMatch.mapLabel}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 min-w-0 flex-1 text-right">
+                      <div className="min-w-0">
+                        <p className="font-display text-xl sm:text-2xl font-bold text-[#F4F6F9] truncate leading-tight">
+                          {nextMatch.opponent}
+                        </p>
+                        <p className="text-[11px] text-[#B3BDCB] mt-0.5 truncate">
+                          {nextMatch.mapLabel}
+                        </p>
+                      </div>
+                      {nextMatch.opponentLogoUrl ? (
+                        <img
+                          src={nextMatch.opponentLogoUrl}
+                          alt={nextMatch.opponent}
+                          referrerPolicy="no-referrer"
+                          className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-white/10 shrink-0"
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#1E222B] border border-white/10 flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#B3BDCB] shrink-0"
+                        >
+                          {nextMatch.opponent.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Confirmed lineup avatars + readiness bar */}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex items-center -space-x-1.5">
+                          {Array.from({ length: 5 }).map((_, idx) => {
+                            const p = mainRoster[idx];
+                            const st = p ? (nextMatch.responses[p.id] ?? 'pending') : null;
+                            const ringClass =
+                              st === 'ready'
+                                ? 'ring-[#22C55E]'
+                                : st === 'late'
+                                  ? 'ring-[#F59E0B]'
+                                  : st === 'out'
+                                    ? 'ring-[#EF4444]'
+                                    : 'ring-white/15';
+                            return p ? (
+                              <div
+                                key={p.id}
+                                title={`${p.nick}: ${RSVP_LABELS[st!]}`}
+                                className={`rounded-lg ring-2 ${ringClass} bg-[#111318]`}
+                              >
+                                <PlayerAvatar nick={p.nick} sizeClass="w-7 h-7" textClass="text-[10px]" />
+                              </div>
+                            ) : (
+                              <div
+                                key={`empty-slot-${idx}`}
+                                title="Свободный слот"
+                                className="w-7 h-7 rounded-lg bg-[#171A21] border border-dashed border-white/20"
+                              />
+                            );
+                          })}
+                        </div>
+                        <span className="text-[#B3BDCB]">
+                          Готовность:{' '}
+                          <strong className="font-mono-tabular text-[#F4F6F9]">
+                            {readyCount}/{Math.max(mainRoster.length, 0)}
+                          </strong>
+                        </span>
+                      </div>
+
+                      <span className="text-[#B3BDCB]">
+                        Ваш ответ:{' '}
+                        <strong
+                          className={
+                            myNextStatus === 'ready'
+                              ? 'text-[#4ADE80]'
+                              : myNextStatus === 'late'
+                                ? 'text-[#FCD34D]'
+                                : myNextStatus === 'out'
+                                  ? 'text-[#FCA5A5]'
+                                  : 'text-[#F4F6F9]'
+                          }
+                        >
+                          {RSVP_LABELS[myNextStatus]}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="grid grid-cols-3 gap-2 flex-1 sm:max-w-[340px]">
+                        <button
+                          type="button"
+                          onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'ready')}
+                          className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                            myNextStatus === 'ready'
+                              ? 'bg-[#22C55E] border-[#22C55E] text-[#052E16]'
+                              : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#22C55E]/50'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Готов
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'late')}
+                          className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                            myNextStatus === 'late'
+                              ? 'bg-[#F59E0B] border-[#F59E0B] text-[#111318]'
+                              : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#F59E0B]/50'
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          Позже
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'out')}
+                          className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
+                            myNextStatus === 'out'
+                              ? 'bg-[#EF4444] border-[#EF4444] text-white'
+                              : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#EF4444]/50'
+                          }`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          Нет
+                        </button>
+                      </div>
+
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onOpenMatchDetails(nextMatch.id)}
+                      >
+                        Подробнее
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="p-6 sm:p-8 flex flex-col items-start justify-center gap-4 h-full min-h-[240px]">
+                <div className="w-11 h-11 rounded-xl bg-[#171A21] border border-white/10 flex items-center justify-center">
+                  <CalendarDays className="w-5 h-5 brand-text" />
+                </div>
+                <div className="space-y-1 max-w-md">
+                  <h2 className="font-display text-2xl font-bold text-[#F4F6F9]">
+                    Ближайших событий пока нет
+                  </h2>
+                  <p className="text-sm text-[#B3BDCB]">
+                    Запланируйте тренировку, прак или официальную игру, чтобы собрать состав и отслеживать готовность игроков.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {canManage && (
+                    <Button variant="primary" size="md" onClick={onOpenAddMatch}>
+                      <Plus className="w-4 h-4" />
+                      Добавить событие
+                    </Button>
+                  )}
+                  <Button variant="secondary" size="md" onClick={onOpenMatches}>
+                    Открыть календарь
+                  </Button>
+                </div>
+              </div>
+            )}
+          </article>
+        );
+
+      case 'team_stats':
+        return (
+          <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
+                Статистика команды
+              </h2>
+              <span className="text-xs font-mono-tabular text-[#B3BDCB]">
+                {computedStats.total > 0 ? `${computedStats.total} матчей` : 'Нет данных'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
+                <p className="text-[11px] font-medium text-[#B3BDCB]">Победы</p>
+                <p className="text-2xl sm:text-3xl font-bold text-[#22C55E] mt-1 leading-none">
+                  <AnimatedNumber value={computedStats.wins} />
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
+                <p className="text-[11px] font-medium text-[#B3BDCB]">Поражения</p>
+                <p className="text-2xl sm:text-3xl font-bold text-[#EF4444] mt-1 leading-none">
+                  <AnimatedNumber value={computedStats.losses} />
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
+                <p className="text-[11px] font-medium text-[#B3BDCB]">Винрейт</p>
+                <p className="text-2xl sm:text-3xl font-bold text-[#F4F6F9] mt-1 leading-none">
+                  {computedStats.total > 0 ? (
+                    <AnimatedNumber value={computedStats.winrate} suffix="%" />
+                  ) : (
+                    <span className="font-mono-tabular text-[#6E7A8C]">—</span>
+                  )}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
+                <p className="text-[11px] font-medium text-[#B3BDCB]">Серия</p>
+                <p
+                  className={`text-2xl sm:text-3xl font-bold mt-1 leading-none font-mono-tabular ${
+                    computedStats.streak > 0
+                      ? 'text-[#22C55E]'
+                      : computedStats.streak < 0
+                        ? 'text-[#EF4444]'
+                        : 'text-[#6E7A8C]'
+                  }`}
+                >
+                  {computedStats.streak > 0
+                    ? `+${computedStats.streak}`
+                    : computedStats.streak < 0
+                      ? `${computedStats.streak}`
+                      : '0'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {completedMatches.length > 0 ? (
+                  completedMatches.slice(0, 5).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onOpenMatchDetails(m.id)}
+                      title={`vs ${m.opponent}`}
+                      className={`h-7 min-w-[28px] px-1.5 rounded-md border text-[11px] font-mono-tabular font-bold cursor-pointer ${
+                        m.result === 'win'
+                          ? 'bg-[#22C55E]/15 text-[#4ADE80] border-[#22C55E]/30'
+                          : m.result === 'loss'
+                            ? 'bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/30'
+                            : 'bg-white/[0.06] text-[#B3BDCB] border-white/10'
+                      }`}
+                    >
+                      {m.result === 'win' ? 'W' : m.result === 'loss' ? 'L' : 'D'}
+                    </button>
+                  ))
+                ) : (
+                  <span className="text-[11px] text-[#838FA3]">Нет результатов</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenSettings('stats')}
+                className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
+              >
+                Аналитика →
+              </button>
+            </div>
+          </SurfaceCard>
+        );
+
+      case 'main_roster':
+        return (
+          <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
+                  Основной состав
+                </h2>
+                <p className="text-[11px] text-[#838FA3]">
+                  5 слотов основы · {mainRoster.length}/5 занято
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenSettings('roster')}
+                className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
+              >
+                Таблица →
+              </button>
+            </div>
+
+            {/* 5 Main Roster Slots */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2.5">
+              {Array.from({ length: 5 }).map((_, idx) => {
+                const player = mainRoster[idx];
+                if (!player) {
+                  return (
+                    <button
+                      key={`empty-slot-${idx}`}
+                      type="button"
+                      onClick={() => onOpenSettings('roster')}
+                      className="rounded-xl border border-dashed border-white/12 bg-[#0D0F13]/70 hover:border-[var(--brand-border)] p-3.5 flex flex-col items-center justify-center text-center gap-1.5 min-h-[132px] transition-colors cursor-pointer"
+                    >
+                      <Users className="w-4 h-4 text-[#6E7A8C]" />
+                      <span className="text-xs font-medium text-[#838FA3]">Слот #{idx + 1}</span>
+                      <span className="text-[11px] text-[#6E7A8C]">Свободно</span>
+                    </button>
+                  );
+                }
+                const lStats = leetifyMap[player.id];
+                const hasLeetify = lStats?.status === 'ok';
+                const status = nextMatch ? (nextMatch.responses[player.id] ?? 'pending') : null;
+                const isMe = player.id === team.myMemberId;
+                return (
+                  <button
+                    key={player.id}
+                    type="button"
+                    onClick={() => onOpenSettings('stats')}
+                    className={`rounded-xl border p-3.5 text-left flex flex-col justify-between gap-3 min-h-[132px] transition-colors cursor-pointer ${
+                      isMe
+                        ? 'bg-[#171A21] brand-border'
+                        : 'bg-[#171A21] border-white/[0.07] hover:border-white/20'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <PlayerAvatar nick={player.nick} sizeClass="w-9 h-9" />
+                      {hasLeetify && (
+                        <span
+                          className={`font-mono-tabular text-xs font-bold ${getLeetifyRatingColorClass(
+                            lStats.leetifyRating
+                          )}`}
+                        >
+                          {lStats.premier && lStats.premier > 0
+                            ? formatPremierRating(lStats.premier)
+                            : formatLeetifyRating(lStats.leetifyRating)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-semibold text-[#F4F6F9] truncate">
+                        {player.nick}
+                      </p>
+                      <p className="text-[11px] text-[#B3BDCB] truncate">{player.gameRole}</p>
+                    </div>
+
+                    <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
+                      <span className="text-[#838FA3]">Готовность</span>
+                      <span
+                        className={
+                          !status
+                            ? 'text-[#6E7A8C]'
+                            : status === 'ready'
+                              ? 'text-[#4ADE80] font-semibold'
+                              : status === 'late'
+                                ? 'text-[#FCD34D] font-semibold'
+                                : status === 'out'
+                                  ? 'text-[#FCA5A5] font-semibold'
+                                  : 'text-[#838FA3]'
+                        }
+                      >
+                        {status ? RSVP_LABELS[status] : '—'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Bench players displayed separately */}
+            {benchRoster.length > 0 && (
+              <div className="pt-3 border-t border-white/[0.07] flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-[#838FA3] mr-1">
+                  Запасные ({benchRoster.length}):
+                </span>
+                {benchRoster.map((player) => (
+                  <span
+                    key={player.id}
+                    className="inline-flex items-center gap-1.5 text-xs text-[#B3BDCB] bg-[#171A21] border border-white/[0.06] rounded-lg px-2 py-1"
+                  >
+                    <PlayerAvatar nick={player.nick} sizeClass="w-4 h-4" textClass="text-[8px]" />
+                    <span className="font-medium text-[#F4F6F9]">{player.nick}</span>
+                    <span className="text-[10px] text-[#838FA3]">{player.gameRole}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </SurfaceCard>
+        );
+
+      case 'team_tasks':
+        return (
+          <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
+                Командные задачи
+              </h2>
+              <button
+                type="button"
+                onClick={() => onOpenSettings('tasks')}
+                className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
+              >
+                Все ({tasks.length}) →
+              </button>
+            </div>
+
+            {activeTasks.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-5 gap-2">
+                <ListTodo className="w-5 h-5 text-[#6E7A8C]" />
+                <p className="text-xs text-[#B3BDCB]">Активных задач нет</p>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSettings('tasks')}
+                    className="text-xs font-semibold brand-text hover:underline cursor-pointer"
+                  >
+                    + Создать задачу
+                  </button>
+                )}
+              </div>
+            ) : (
+              <ul className="space-y-2.5 flex-1">
+                {activeTasks.slice(0, 4).map((task) => {
+                  const assignee = task.assigneeMemberId
+                    ? membersById.get(task.assigneeMemberId)
+                    : null;
+                  const canToggle =
+                    canManage ||
+                    task.assigneeMemberId === null ||
+                    task.assigneeMemberId === team.myMemberId;
+                  return (
+                    <li
+                      key={task.id}
+                      className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3 flex items-start gap-2.5"
+                    >
+                      <button
+                        type="button"
+                        disabled={!canToggle}
+                        onClick={() => onToggleTaskStatus(task.id, NEXT_TASK_STATUS[task.status])}
+                        aria-label={`Обновить статус: ${task.title}`}
+                        className="mt-0.5 shrink-0 cursor-pointer disabled:cursor-default"
+                      >
+                        {task.status === 'done' ? (
+                          <CheckCircle2 className="w-4 h-4 text-[#4ADE80]" />
+                        ) : task.status === 'in_progress' ? (
+                          <Clock className="w-4 h-4 text-[#FCD34D]" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-[#838FA3]" />
+                        )}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[#F4F6F9] truncate">
+                          {task.title}
+                        </p>
+                        <p className="text-[11px] text-[#838FA3] truncate mt-0.5">
+                          {TASK_CATEGORY_LABELS[task.category]} ·{' '}
+                          {assignee ? assignee.nick : 'Вся команда'}
+                          {task.dueDateISO ? ` · до ${task.dueDateISO.slice(5)}` : ''}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </SurfaceCard>
+        );
+
+      case 'week_schedule':
+        return (
+          <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
+                Расписание на неделю
+              </h2>
+              <button
+                type="button"
+                onClick={onOpenMatches}
+                className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
+              >
+                Календарь →
+              </button>
+            </div>
+
+            {weekEvents.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <CalendarDays className="w-5 h-5 text-[#6E7A8C] mx-auto" />
+                <p className="text-xs text-[#B3BDCB]">На ближайшие 7 дней событий нет.</p>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={onOpenAddMatch}
+                    className="text-xs font-semibold brand-text hover:underline cursor-pointer"
+                  >
+                    + Запланировать событие
+                  </button>
+                )}
+              </div>
+            ) : (
+              <ul className="divide-y divide-white/[0.06]">
+                {weekEvents.slice(0, 5).map((ev) => (
+                  <li key={ev.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenMatchDetails(ev.id)}
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] -mx-2 px-2 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 flex items-center gap-3">
+                        <span className="font-mono-tabular text-xs font-semibold text-[#B3BDCB] w-11 shrink-0">
+                          {ev.time}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-semibold text-[#F4F6F9] truncate">
+                            {ev.opponent}
+                          </p>
+                          <p className="text-[11px] text-[#838FA3] truncate">
+                            {formatRussianDate(ev.dateISO)} · {MATCH_TYPE_LABELS[ev.type] ?? ev.type}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono-tabular text-[#838FA3] shrink-0">
+                        {ev.format}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SurfaceCard>
+        );
+
+      case 'player_form':
+        return (
+          <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
+                Игровая форма участников
+              </h2>
+              <button
+                type="button"
+                onClick={() => onOpenSettings('stats')}
+                className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
+              >
+                Подробнее →
+              </button>
+            </div>
+
+            {team.members.length === 0 ? (
+              <p className="text-xs text-[#838FA3] py-6 text-center">Добавьте игроков в состав команды.</p>
+            ) : (
+              <ul className="space-y-2.5">
+                {team.members.slice(0, 5).map((m) => {
+                  const att = getPlayerAttendance(m.id);
+                  const ls = leetifyMap[m.id];
+                  const ok = ls?.status === 'ok';
+                  return (
+                    <li key={m.id} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <PlayerAvatar nick={m.nick} sizeClass="w-6 h-6" textClass="text-[10px]" />
+                          <span className="font-semibold text-[#F4F6F9] truncate">{m.nick}</span>
+                        </div>
+                        <div className="flex items-center gap-3 font-mono-tabular shrink-0">
+                          {ok && (
+                            <span className={getLeetifyRatingColorClass(ls.leetifyRating)}>
+                              {formatLeetifyRating(ls.leetifyRating)}
+                            </span>
+                          )}
+                          <span className="text-[#B3BDCB]">
+                            {att.total > 0 ? `${att.pct}% явка` : 'нет отметок'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                        <div
+                          style={{
+                            width: `${att.total > 0 ? att.pct : 0}%`,
+                            background: 'linear-gradient(90deg, var(--brand-accent), var(--brand-accent-secondary))',
+                          }}
+                          className="h-full rounded-full transition-all duration-500"
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+                {!hasAnySteamId && (
+                  <p className="text-[11px] text-[#838FA3] pt-1 flex items-center gap-1.5">
+                    <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                    Привяжите SteamID64 игрокам, чтобы добавить рейтинг Leetify.
+                  </p>
+                )}
+              </ul>
+            )}
+          </SurfaceCard>
+        );
+
+      case 'map_pool':
+        return (
+          <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
+                Маппул
+              </h2>
+              <button
+                type="button"
+                onClick={onOpenMaps}
+                className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
+              >
+                Все 7 карт →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {team.maps.slice(0, 6).map((m) => {
+                const media = MAP_MEDIA[m.id];
+                const st = mapStats[m.id];
+                const wr = st && st.played > 0 ? Math.round((st.wins / st.played) * 100) : null;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={onOpenMaps}
+                    className={`relative h-20 rounded-xl overflow-hidden border text-left p-2.5 flex flex-col justify-between cursor-pointer transition-transform hover:scale-[1.02] ${
+                      m.status === 'play'
+                        ? 'brand-border'
+                        : m.status === 'ban'
+                          ? 'border-[#EF4444]/40'
+                          : 'border-white/[0.08]'
+                    } ${media?.fallbackClass ?? 'bg-[#171A21]'}`}
+                  >
+                    {media?.image && (
+                      <img
+                        src={media.image}
+                        alt={m.name}
+                        referrerPolicy="no-referrer"
+                        className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${
+                          m.status === 'ban' ? 'grayscale opacity-30' : 'opacity-50'
+                        }`}
+                      />
+                    )}
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-t from-[#0A0B0E]/95 via-[#0A0B0E]/55 to-transparent"
+                    />
+                    <span className="relative z-10 text-xs font-bold text-[#F4F6F9] leading-none">
+                      {m.name}
+                    </span>
+                    <span
+                      className={`relative z-10 font-mono-tabular text-[11px] font-semibold leading-none ${
+                        wr !== null
+                          ? wr >= 50
+                            ? 'text-[#4ADE80]'
+                            : 'text-[#FCA5A5]'
+                          : m.status === 'play'
+                            ? 'brand-text'
+                            : m.status === 'ban'
+                              ? 'text-[#FCA5A5]'
+                              : 'text-[#B3BDCB]'
+                      }`}
+                    >
+                      {wr !== null
+                        ? `${wr}% (${st.wins}-${st.losses})`
+                        : m.status === 'play'
+                          ? 'Играем'
+                          : m.status === 'ban'
+                            ? 'Бан'
+                            : '—'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </SurfaceCard>
+        );
+
+      case 'recent_results':
+        return (
+          <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
+                Последние результаты
+              </h2>
+              <button
+                type="button"
+                onClick={onOpenMatches}
+                className="text-xs font-semibold brand-text hover:underline cursor-pointer shrink-0"
+              >
+                История →
+              </button>
+            </div>
+
+            {completedMatches.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <Trophy className="w-5 h-5 text-[#6E7A8C] mx-auto" />
+                <p className="text-xs text-[#B3BDCB]">Завершённых матчей пока нет.</p>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {completedMatches.slice(0, 4).map((m) => (
+                  <li key={m.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenMatchDetails(m.id)}
+                      className="w-full rounded-xl bg-[#171A21] hover:bg-[#1E222B] border border-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-semibold text-[#F4F6F9] truncate">
+                          {team.tag} <span className="text-[#6E7A8C] font-normal">vs</span> {m.opponent}
+                        </p>
+                        <p className="text-[11px] text-[#838FA3] truncate">
+                          {formatRussianDate(m.dateISO)} · {m.mapLabel}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono-tabular text-sm font-bold text-[#F4F6F9]">
+                          {m.ourScore != null && m.opponentScore != null
+                            ? `${m.ourScore}:${m.opponentScore}`
+                            : '—'}
+                        </p>
+                        <p
+                          className={`text-[10px] font-semibold ${
+                            m.result === 'win'
+                              ? 'text-[#4ADE80]'
+                              : m.result === 'loss'
+                                ? 'text-[#FCA5A5]'
+                                : 'text-[#B3BDCB]'
+                          }`}
+                        >
+                          {m.result === 'win'
+                            ? 'Победа'
+                            : m.result === 'loss'
+                              ? 'Поражение'
+                              : 'Ничья'}
+                        </p>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SurfaceCard>
+        );
+
+      case 'recent_activity':
+      default:
+        return (
+          <SurfaceCard className="h-full rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-[#F4F6F9]">
+                Последняя активность
+              </h2>
+              <span className="text-xs font-mono-tabular text-[#838FA3]">
+                {team.activity.length}
+              </span>
+            </div>
+
+            {team.activity.length === 0 ? (
+              <p className="text-sm text-[#B3BDCB] py-4">
+                Здесь будут отображаться события команды: матчи, задачи, замены, демки и обновления маппула.
+              </p>
+            ) : (
+              <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {team.activity.slice(0, 6).map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex items-start gap-3 p-3 rounded-xl bg-[#171A21]/70 border border-white/[0.05]"
+                  >
+                    <div className="w-7 h-7 rounded-lg bg-[#111318] border border-white/[0.08] flex items-center justify-center shrink-0 mt-0.5">
+                      <ActivityIconGlyph type={entry.type} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-[#F4F6F9] leading-snug">{entry.text}</p>
+                      <p className="text-[11px] text-[#838FA3] mt-0.5">
+                        {entry.actorNick} · {formatRelativeTime(entry.createdAt)}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SurfaceCard>
+        );
+    }
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 max-w-[1600px] mx-auto">
       {/* Branded team header banner */}
       <TeamBanner
         name={team.name}
         tag={team.tag}
         logoUrl={team.logoUrl}
+        bannerUrl={team.bannerUrl}
         memberCount={team.members.length}
         mainCount={mainRoster.length}
         tournamentNote={team.stats.tournamentNote}
         rightSlot={
           <>
-            {canManage && (
-              <Button variant="primary" size="md" onClick={onOpenAddMatch}>
-                <Plus className="w-4 h-4" />
-                Новый матч
+            {isManager && !editMode && (
+              <Button variant="secondary" size="md" onClick={() => setEditMode(true)}>
+                <SlidersHorizontal className="w-4 h-4 brand-text" />
+                Настроить
               </Button>
             )}
-            <Button variant="secondary" size="md" onClick={onOpenSettings}>
-              <Settings className="w-4 h-4 text-[#A6B0BF]" />
-              Настройки
-            </Button>
+            {canManage && !editMode && (
+              <Button variant="primary" size="md" onClick={onOpenAddMatch}>
+                <Plus className="w-4 h-4" />
+                Событие
+              </Button>
+            )}
+            {!editMode && (
+              <Button variant="secondary" size="md" onClick={() => onOpenSettings('profile')}>
+                <Settings className="w-4 h-4 text-[#B3BDCB]" />
+                Команда
+              </Button>
+            )}
           </>
         }
       />
 
-      {/* Asymmetric Balanced Bento Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* HERO: Ближайший матч (lg:col-span-8) */}
-        <article className="lg:col-span-8 relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111318] flex flex-col justify-between shadow-[0_14px_40px_rgba(0,0,0,0.42)] stagger-item">
-          {nextMatch ? (
-            <>
-              {!heroFailed && (
-                <img
-                  src={HERO_ARENA_IMAGE}
-                  alt="Арена ближайшего матча"
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeroFailed(true)}
-                  className="absolute inset-0 w-full h-full object-cover object-center opacity-35 pointer-events-none"
-                />
-              )}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  background:
-                    'linear-gradient(180deg, rgba(10,11,14,0.62) 0%, rgba(17,19,24,0.88) 60%, rgba(17,19,24,0.98) 100%)',
+      {/* Manager Dashboard Customization Toolbar */}
+      {editMode && isManager && (
+        <SurfaceCard className="rounded-2xl p-4 sm:p-5 space-y-4 brand-border">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-[#F4F6F9]">
+                Настройка главной страницы · {team.name}
+              </p>
+              <p className="text-xs text-[#B3BDCB]">
+                Перетаскивайте виджеты за значок слева или используйте стрелки. Размеры: S (⅓), M (½), L (⅔), XL (вся ширина).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button variant="ghost" size="sm" onClick={handleResetLayout}>
+                <RotateCcw className="w-3.5 h-3.5" />
+                Сбросить
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setLayout(normalizeDashboardLayout(team.dashboardLayout));
+                  setEditMode(false);
                 }}
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  background:
-                    'radial-gradient(ellipse 55% 60% at 85% 15%, var(--brand-glow), transparent 65%)',
-                }}
-              />
-
-              <div className="relative z-10 p-5 sm:p-6 flex flex-col justify-between gap-6 h-full">
-                {/* Top meta + countdown */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="text-xs text-[#A6B0BF] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-semibold text-[#F4F6F9]">
-                      Ближайший матч
-                    </span>
-                    <span aria-hidden="true" className="text-[#6B7482]">
-                      ·
-                    </span>
-                    <span className={nextMatch.type === 'official' ? 'brand-text font-medium' : ''}>
-                      {nextMatch.type === 'official' ? 'Официалка' : 'Прак'}
-                    </span>
-                    <span aria-hidden="true" className="text-[#6B7482]">
-                      ·
-                    </span>
-                    <span className="font-mono-tabular">{nextMatch.format}</span>
-                    <span aria-hidden="true" className="text-[#6B7482]">
-                      ·
-                    </span>
-                    <span>
-                      {formatRussianDate(nextMatch.dateISO)}, {nextMatch.time}
-                    </span>
-                  </div>
-
-                  {nextCountdown && (
-                    <div className="font-mono-tabular text-xs font-semibold text-[#F4F6F9] bg-[#0A0B0E]/70 border border-white/10 rounded-lg px-3 py-1.5 inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0">
-                      {nextCountdown.started ? (
-                        <span className="text-[#F59E0B]">Матч идёт / пора заходить</span>
-                      ) : (
-                        <>
-                          <span className="text-[#A6B0BF] font-normal">До старта:</span>
-                          {nextCountdown.days > 0 && <span>{nextCountdown.days}д</span>}
-                          <span>{String(nextCountdown.hours).padStart(2, '0')}ч</span>
-                          <span>{String(nextCountdown.minutes).padStart(2, '0')}м</span>
-                          <span className="brand-text">
-                            {String(nextCountdown.seconds).padStart(2, '0')}с
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Broadcast Matchup Display */}
-                <div className="flex items-center justify-between gap-4 sm:gap-6 py-1">
-                  <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                    <TeamLogo
-                      name={team.name}
-                      tag={team.tag}
-                      logoUrl={team.logoUrl}
-                      sizeClass="w-12 h-12 sm:w-14 sm:h-14"
-                      textClass="text-lg sm:text-xl"
-                      roundedClass="rounded-2xl"
-                    />
-                    <div className="min-w-0">
-                      <p className="font-display text-xl sm:text-2xl font-bold text-[#F4F6F9] truncate leading-tight">
-                        {team.name}
-                      </p>
-                      <p className="text-[11px] font-mono-tabular text-[#A6B0BF] mt-0.5">
-                        {team.tag}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-center shrink-0 px-1">
-                    <span className="font-display text-sm sm:text-base font-semibold tracking-widest text-[#6B7482]">
-                      VS
-                    </span>
-                    <p className="text-[11px] text-[#A6B0BF] mt-0.5 max-w-[120px] truncate hidden sm:block">
-                      {nextMatch.mapLabel}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-3 sm:gap-4 min-w-0 flex-1 text-right">
-                    <div className="min-w-0">
-                      <p className="font-display text-xl sm:text-2xl font-bold text-[#F4F6F9] truncate leading-tight">
-                        {nextMatch.opponent}
-                      </p>
-                      <p className="text-[11px] text-[#A6B0BF] mt-0.5 sm:hidden truncate">
-                        {nextMatch.mapLabel}
-                      </p>
-                      <p className="text-[11px] font-mono-tabular text-[#A6B0BF] mt-0.5 hidden sm:block">
-                        Соперник
-                      </p>
-                    </div>
-                    <div
-                      aria-hidden="true"
-                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#1E222B] border border-white/10 flex items-center justify-center font-display text-lg sm:text-xl font-bold text-[#A6B0BF] shrink-0"
-                    >
-                      {nextMatch.opponent.slice(0, 2).toUpperCase()}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Readiness + quick RSVP + open details */}
-                <div className="space-y-3 pt-1">
-                  <div className="flex items-center justify-between gap-3 text-xs">
-                    <span className="text-[#A6B0BF]">
-                      Готовность основы:{' '}
-                      <strong className="font-mono-tabular text-[#F4F6F9]">
-                        {readyCount}/{mainRoster.length}
-                      </strong>
-                    </span>
-                    <span className="text-[#A6B0BF]">
-                      Ваш ответ:{' '}
-                      <strong
-                        className={
-                          myNextStatus === 'ready'
-                            ? 'text-[#22C55E]'
-                            : myNextStatus === 'late'
-                              ? 'text-[#F59E0B]'
-                              : myNextStatus === 'out'
-                                ? 'text-[#EF4444]'
-                                : 'text-[#F4F6F9]'
-                        }
-                      >
-                        {RSVP_LABELS[myNextStatus]}
-                      </strong>
-                    </span>
-                  </div>
-
-                  {/* Segmented readiness bar */}
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {Array.from({ length: Math.max(5, mainRoster.length) }).map((_, idx) => {
-                      const player = mainRoster[idx];
-                      const status = player
-                        ? (nextMatch.responses[player.id] ?? 'pending')
-                        : null;
-                      const barClass =
-                        status === 'ready'
-                          ? 'bg-[#22C55E]'
-                          : status === 'late'
-                            ? 'bg-[#F59E0B]'
-                            : status === 'out'
-                              ? 'bg-[#EF4444]'
-                              : status === 'pending'
-                                ? 'bg-white/15'
-                                : 'bg-white/[0.06]';
-                      return (
-                        <div
-                          key={player?.id ?? `empty-${idx}`}
-                          title={player ? `${player.nick}: ${RSVP_LABELS[status!]}` : 'Свободный слот'}
-                          className={`h-1.5 rounded-full transition-colors ${barClass}`}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-                    <div className="grid grid-cols-3 gap-2 flex-1 sm:max-w-[340px]">
-                      <button
-                        type="button"
-                        onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'ready')}
-                        className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
-                          myNextStatus === 'ready'
-                            ? 'bg-[#22C55E] border-[#22C55E] text-[#052E16]'
-                            : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#22C55E]/50'
-                        }`}
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        Готов
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'late')}
-                        className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
-                          myNextStatus === 'late'
-                            ? 'bg-[#F59E0B] border-[#F59E0B] text-[#111318]'
-                            : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#F59E0B]/50'
-                        }`}
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        Позже
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSetRsvp(nextMatch.id, team.myMemberId, 'out')}
-                        className={`min-h-[38px] px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
-                          myNextStatus === 'out'
-                            ? 'bg-[#EF4444] border-[#EF4444] text-white'
-                            : 'bg-[#171A21]/90 border-white/10 text-[#F4F6F9] hover:border-[#EF4444]/50'
-                        }`}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        Нет
-                      </button>
-                    </div>
-
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onOpenMatchDetails(nextMatch.id)}
-                      className="sm:self-auto"
-                    >
-                      Подробнее
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="p-6 sm:p-8 flex flex-col items-start justify-center gap-4 h-full min-h-[240px]">
-              <div className="w-11 h-11 rounded-xl bg-[#171A21] border border-white/10 flex items-center justify-center">
-                <CalendarDays className="w-5 h-5 brand-text" />
-              </div>
-              <div className="space-y-1 max-w-md">
-                <h2 className="font-display text-2xl font-bold text-[#F4F6F9]">
-                  Ближайших матчей пока нет
-                </h2>
-                <p className="text-sm text-[#A6B0BF]">
-                  Запланируйте прак или официальную игру, чтобы собрать состав и отслеживать готовность игроков.
-                </p>
-              </div>
-              <div className="flex items-center gap-2.5">
-                {canManage && (
-                  <Button variant="primary" size="md" onClick={onOpenAddMatch}>
-                    <Plus className="w-4 h-4" />
-                    Добавить матч
-                  </Button>
-                )}
-                <Button variant="secondary" size="md" onClick={onOpenMatches}>
-                  К расписанию
-                </Button>
-              </div>
-            </div>
-          )}
-        </article>
-
-        {/* Статистика команды (lg:col-span-4) */}
-        <SurfaceCard delayMs={60} className="lg:col-span-4 rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold text-[#F4F6F9] tracking-tight">
-              Статистика команды
-            </h2>
-            <span className="text-xs font-mono-tabular text-[#A6B0BF]">
-              {computedStats.total > 0 ? `${computedStats.total} матчей` : 'Нет данных'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-              <p className="text-[11px] font-medium text-[#A6B0BF]">Победы</p>
-              <p className="text-2xl sm:text-3xl font-bold text-[#22C55E] mt-1 leading-none">
-                <AnimatedNumber value={computedStats.wins} />
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-              <p className="text-[11px] font-medium text-[#A6B0BF]">Поражения</p>
-              <p className="text-2xl sm:text-3xl font-bold text-[#EF4444] mt-1 leading-none">
-                <AnimatedNumber value={computedStats.losses} />
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-              <p className="text-[11px] font-medium text-[#A6B0BF]">Винрейт</p>
-              <p className="text-2xl sm:text-3xl font-bold text-[#F4F6F9] mt-1 leading-none">
-                {computedStats.total > 0 ? (
-                  <AnimatedNumber value={computedStats.winrate} suffix="%" />
-                ) : (
-                  <span className="font-mono-tabular text-[#6B7482]">—</span>
-                )}
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-3.5">
-              <p className="text-[11px] font-medium text-[#A6B0BF]">Серия</p>
-              <p
-                className={`text-2xl sm:text-3xl font-bold mt-1 leading-none font-mono-tabular ${
-                  computedStats.streak > 0
-                    ? 'text-[#22C55E]'
-                    : computedStats.streak < 0
-                      ? 'text-[#EF4444]'
-                      : 'text-[#6B7482]'
-                }`}
               >
-                {computedStats.streak > 0
-                  ? `+${computedStats.streak}`
-                  : computedStats.streak < 0
-                    ? `${computedStats.streak}`
-                    : '0'}
-              </p>
+                Отмена
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={savingLayout}
+                onClick={handleSaveLayout}
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingLayout ? 'Сохранение...' : 'Сохранить макет'}
+              </Button>
             </div>
           </div>
 
-          <div className="space-y-2 pt-1 border-t border-white/[0.06]">
-            <p className="text-[11px] font-medium text-[#A6B0BF]">
-              Последние результаты
-            </p>
-            {completedMatches.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {completedMatches.slice(0, 6).map((m) => {
-                  const tone =
-                    m.result === 'win'
-                      ? 'bg-[#22C55E]/15 text-[#4ADE80] border-[#22C55E]/30'
-                      : m.result === 'loss'
-                        ? 'bg-[#EF4444]/15 text-[#FCA5A5] border-[#EF4444]/30'
-                        : 'bg-white/[0.06] text-[#A6B0BF] border-white/10';
-                  const letter =
-                    m.result === 'win' ? 'W' : m.result === 'loss' ? 'L' : 'D';
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => onOpenMatchDetails(m.id)}
-                      title={`vs ${m.opponent}${m.ourScore != null ? ` (${m.ourScore}:${m.opponentScore})` : ''}`}
-                      className={`h-8 min-w-[32px] px-2 rounded-lg border text-xs font-mono-tabular font-bold transition-transform hover:scale-105 cursor-pointer ${tone}`}
-                    >
-                      {letter}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-xs text-[#6B7482]">
-                Запишите результаты завершённых матчей, чтобы видеть форму команды.
-              </p>
-            )}
-          </div>
-        </SurfaceCard>
-
-        {/* Основной состав (lg:col-span-7) */}
-        <SurfaceCard delayMs={110} className="lg:col-span-7 rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold text-[#F4F6F9] tracking-tight">
-              Основной состав
-            </h2>
-            <span className="text-xs font-mono-tabular text-[#A6B0BF]">
-              {mainRoster.length}/{team.mainRosterLimit}
-            </span>
-          </div>
-
-          {mainRoster.length === 0 ? (
-            <p className="text-sm text-[#A6B0BF] py-4">
-              В основном составе пока нет игроков. Добавьте участников в разделе «Команда».
-            </p>
-          ) : (
-            <ul className="divide-y divide-white/[0.06]">
-              {mainRoster.map((player) => {
-                const status = nextMatch
-                  ? (nextMatch.responses[player.id] ?? 'pending')
-                  : null;
-                const attendance = getPlayerAttendance(player.id);
-                const isMe = player.id === team.myMemberId;
+          {hiddenWidgets.length > 0 && (
+            <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center gap-2">
+              <span className="text-xs text-[#838FA3] mr-1">Скрытые виджеты:</span>
+              {hiddenWidgets.map((hw) => {
+                const meta = catalogById.get(hw.id);
                 return (
-                  <li
-                    key={player.id}
-                    className="py-2.5 flex items-center justify-between gap-3"
+                  <button
+                    key={hw.id}
+                    type="button"
+                    onClick={() => setWidgetVisible(hw.id, true)}
+                    className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg bg-[#171A21] border border-white/10 hover:border-[var(--brand-border)] text-xs font-medium text-[#F4F6F9] cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <PlayerAvatar nick={player.nick} sizeClass="w-9 h-9" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#F4F6F9] truncate flex items-center gap-1.5">
-                          <span className="truncate">{player.nick}</span>
-                          {isMe && (
-                            <span className="text-[11px] font-medium brand-text shrink-0">
-                              вы
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-xs text-[#A6B0BF] truncate">
-                          {player.gameRole}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-4 shrink-0">
-                      <div className="text-right hidden sm:block">
-                        <p className="text-xs font-mono-tabular text-[#F4F6F9]">
-                          {attendance.total > 0 ? `${attendance.pct}%` : '—'}
-                        </p>
-                        <p className="text-[10px] text-[#6B7482]">явка</p>
-                      </div>
-                      {status && (
-                        <span
-                          className={`text-xs font-medium min-w-[74px] text-right ${
-                            status === 'ready'
-                              ? 'text-[#4ADE80]'
-                              : status === 'late'
-                                ? 'text-[#FCD34D]'
-                                : status === 'out'
-                                  ? 'text-[#FCA5A5]'
-                                  : 'text-[#6B7482]'
-                          }`}
-                        >
-                          {RSVP_LABELS[status]}
-                        </span>
-                      )}
-                    </div>
-                  </li>
+                    <Plus className="w-3 h-3 brand-text" />
+                    {meta?.label ?? hw.id}
+                  </button>
                 );
               })}
-            </ul>
+            </div>
           )}
         </SurfaceCard>
+      )}
 
-        {/* Последняя активность (lg:col-span-5) */}
-        <SurfaceCard delayMs={160} className="lg:col-span-5 rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold text-[#F4F6F9] tracking-tight">
-              Последняя активность
-            </h2>
-            <span className="text-xs font-mono-tabular text-[#A6B0BF]">
-              {team.activity.length}
-            </span>
-          </div>
+      {/* Modular Responsive Widget Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {visibleWidgets.map((widget, idx) => {
+          const spanClass = WIDGET_SIZE_SPAN_CLASS[widget.size] ?? 'lg:col-span-6';
+          const meta = catalogById.get(widget.id);
+          const isDropTarget = dragOverId === widget.id && draggedId !== widget.id;
 
-          {team.activity.length === 0 ? (
-            <p className="text-sm text-[#A6B0BF] py-4">
-              Здесь будут отображаться события команды: матчи, замены, демки и обновления маппула.
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {team.activity.slice(0, 6).map((entry) => (
-                <li key={entry.id} className="flex items-start gap-3">
-                  <div className="w-7 h-7 rounded-lg bg-[#171A21] border border-white/[0.08] flex items-center justify-center shrink-0 mt-0.5">
-                    <ActivityIconGlyph type={entry.type} />
+          return (
+            <div
+              key={widget.id}
+              draggable={editMode}
+              onDragStart={editMode ? () => setDraggedId(widget.id) : undefined}
+              onDragOver={
+                editMode
+                  ? (e) => {
+                      e.preventDefault();
+                      if (dragOverId !== widget.id) setDragOverId(widget.id);
+                    }
+                  : undefined
+              }
+              onDragLeave={
+                editMode
+                  ? () => {
+                      if (dragOverId === widget.id) setDragOverId(null);
+                    }
+                  : undefined
+              }
+              onDrop={
+                editMode
+                  ? (e) => {
+                      e.preventDefault();
+                      if (draggedId) moveWidgetById(draggedId, widget.id);
+                      setDraggedId(null);
+                      setDragOverId(null);
+                    }
+                  : undefined
+              }
+              onDragEnd={
+                editMode
+                  ? () => {
+                      setDraggedId(null);
+                      setDragOverId(null);
+                    }
+                  : undefined
+              }
+              style={{ animationDelay: `${Math.min(idx * 45, 240)}ms` }}
+              className={`${spanClass} stagger-item relative flex flex-col transition-transform ${
+                editMode ? 'rounded-2xl ring-1 ring-white/15 bg-[#0D0F13]/40 p-2 gap-2' : ''
+              } ${isDropTarget ? 'ring-2 ring-[var(--brand-accent)] scale-[1.01]' : ''} ${
+                draggedId === widget.id ? 'opacity-50' : ''
+              }`}
+            >
+              {editMode && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 rounded-xl bg-[#171A21] border border-white/[0.08]">
+                  <div className="flex items-center gap-1.5 min-w-0 cursor-grab active:cursor-grabbing">
+                    <GripVertical className="w-4 h-4 text-[#838FA3] shrink-0" />
+                    <span className="text-xs font-semibold text-[#F4F6F9] truncate">
+                      {meta?.label ?? widget.id}
+                    </span>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs sm:text-sm text-[#F4F6F9] leading-snug">
-                      {entry.text}
-                    </p>
-                    <p className="text-[11px] text-[#6B7482] mt-0.5">
-                      {entry.actorNick} · {formatRelativeTime(entry.createdAt)}
-                    </p>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <div className="inline-flex items-center rounded-lg bg-[#0D0F13] p-0.5 border border-white/[0.06]">
+                      {(['sm', 'md', 'lg', 'full'] as DashboardWidgetSize[]).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setWidgetSize(widget.id, sz)}
+                          className={`px-1.5 py-0.5 text-[10px] font-mono-tabular font-semibold rounded cursor-pointer ${
+                            widget.size === sz
+                              ? 'brand-bg'
+                              : 'text-[#838FA3] hover:text-[#F4F6F9]'
+                          }`}
+                        >
+                          {WIDGET_SIZE_LABELS[sz]}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => shiftWidget(widget.id, -1)}
+                      disabled={idx === 0}
+                      aria-label="Переместить выше"
+                      className="p-1 rounded text-[#B3BDCB] hover:text-[#F4F6F9] disabled:opacity-30 cursor-pointer"
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shiftWidget(widget.id, 1)}
+                      disabled={idx === visibleWidgets.length - 1}
+                      aria-label="Переместить ниже"
+                      className="p-1 rounded text-[#B3BDCB] hover:text-[#F4F6F9] disabled:opacity-30 cursor-pointer"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWidgetVisible(widget.id, false)}
+                      aria-label={`Скрыть виджет ${meta?.label ?? widget.id}`}
+                      className="p-1 rounded text-[#838FA3] hover:text-[#FCA5A5] cursor-pointer"
+                    >
+                      <EyeOff className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SurfaceCard>
+                </div>
+              )}
+
+              <div className="flex-1 min-h-0">{renderWidgetBody(widget.id)}</div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

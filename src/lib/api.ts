@@ -1,11 +1,14 @@
 import type {
   AppConfig,
   CS2MapId,
+  DashboardWidgetConfig,
   DemoNote,
   LeetifyPlayerDetail,
   MapStatus,
   MatchItem,
   RsvpStatus,
+  TaskCategory,
+  TaskStatus,
   TeamDetail,
   TeamLeetifyResponse,
   TeamRole,
@@ -127,6 +130,10 @@ export const api = {
       tag: string;
       logoUrl: string | null;
       brandColor: string | null;
+      brandColorSecondary: string | null;
+      bannerUrl: string | null;
+      backgroundUrl: string | null;
+      gradientIntensity: number | null;
       inviteEnabled: boolean;
       telegramGroupId: string;
       telegramGroupTitle: string;
@@ -313,6 +320,60 @@ export const api = {
   deleteDemo: (teamId: string, demoId: string) =>
     request<{ team: TeamDetail }>(
       `/api/teams/${encodeURIComponent(teamId)}/demos/${encodeURIComponent(demoId)}`,
+      { method: 'DELETE' }
+    ),
+
+  saveDashboardLayout: (teamId: string, layout: DashboardWidgetConfig[]) =>
+    request<{ team: TeamDetail }>(
+      `/api/teams/${encodeURIComponent(teamId)}/dashboard-layout`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ layout }),
+      }
+    ),
+
+  addTask: (
+    teamId: string,
+    data: {
+      title: string;
+      description?: string;
+      category?: TaskCategory;
+      assigneeMemberId?: string | null;
+      dueDateISO?: string | null;
+      status?: TaskStatus;
+    }
+  ) =>
+    request<{ team: TeamDetail }>(
+      `/api/teams/${encodeURIComponent(teamId)}/tasks`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }
+    ),
+
+  updateTask: (
+    teamId: string,
+    taskId: string,
+    data: Partial<{
+      title: string;
+      description: string;
+      category: TaskCategory;
+      assigneeMemberId: string | null;
+      dueDateISO: string | null;
+      status: TaskStatus;
+    }>
+  ) =>
+    request<{ team: TeamDetail }>(
+      `/api/teams/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }
+    ),
+
+  deleteTask: (teamId: string, taskId: string) =>
+    request<{ team: TeamDetail }>(
+      `/api/teams/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}`,
       { method: 'DELETE' }
     ),
 };

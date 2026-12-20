@@ -38,7 +38,7 @@ import { DashboardView } from './components/DashboardView';
 import { MatchesView } from './components/MatchesView';
 import { MapsView } from './components/MapsView';
 import { DemosView } from './components/DemosView';
-import { TeamSettingsView } from './components/TeamSettingsView';
+import { TeamSettingsView, type SettingsSubTab } from './components/TeamSettingsView';
 import { OnboardingView } from './components/OnboardingView';
 import { ProfileModal } from './components/ProfileModal';
 import { FullscreenButton } from './components/FullscreenButton';
@@ -79,6 +79,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('profile');
   const [selectedMatchId, setSelectedMatchId] = useState<string>('');
   const [userMode, setUserMode] = useState<UserMode>('player');
 
@@ -99,7 +100,7 @@ export default function App() {
     }, 2800);
   }, []);
 
-  // Adaptive team brand palette engine
+  // Adaptive team brand palette engine (supports primary, secondary & gradient intensity)
   useEffect(() => {
     let cancelled = false;
 
@@ -108,13 +109,27 @@ export default function App() {
       return;
     }
 
+    const intensity =
+      typeof activeTeam.gradientIntensity === 'number'
+        ? activeTeam.gradientIntensity
+        : 55;
+    const secondaryOverride = activeTeam.brandColorSecondary ?? undefined;
+
     if (activeTeam.brandColor) {
-      applyPaletteToDocument(buildPaletteFromHex(activeTeam.brandColor));
+      applyPaletteToDocument(
+        buildPaletteFromHex(activeTeam.brandColor, secondaryOverride, intensity)
+      );
       return;
     }
 
     if (!activeTeam.logoUrl) {
-      applyPaletteToDocument(DEFAULT_NEUTRAL_PALETTE);
+      if (secondaryOverride) {
+        applyPaletteToDocument(
+          buildPaletteFromHex('#DCE4EE', secondaryOverride, intensity)
+        );
+      } else {
+        applyPaletteToDocument(DEFAULT_NEUTRAL_PALETTE);
+      }
       return;
     }
 
@@ -122,7 +137,15 @@ export default function App() {
       if (cancelled) return;
       if (extracted) {
         applyPaletteToDocument(
-          buildPaletteFromHex(extracted.primary, extracted.secondary)
+          buildPaletteFromHex(
+            extracted.primary,
+            secondaryOverride ?? extracted.secondary,
+            intensity
+          )
+        );
+      } else if (secondaryOverride) {
+        applyPaletteToDocument(
+          buildPaletteFromHex('#DCE4EE', secondaryOverride, intensity)
         );
       } else {
         applyPaletteToDocument(DEFAULT_NEUTRAL_PALETTE);
@@ -132,7 +155,13 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeTeam?.id, activeTeam?.brandColor, activeTeam?.logoUrl]);
+  }, [
+    activeTeam?.id,
+    activeTeam?.brandColor,
+    activeTeam?.brandColorSecondary,
+    activeTeam?.gradientIntensity,
+    activeTeam?.logoUrl,
+  ]);
 
   const syncTeamState = useCallback(
     (team: TeamDetail, nextTeams?: TeamSummary[]) => {
@@ -238,6 +267,7 @@ export default function App() {
     try {
       await loadSelectedTeam(teamId);
       setActiveTab('dashboard');
+      setSettingsSubTab('profile');
       window.scrollTo({ top: 0, behavior: 'auto' });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Ошибка загрузки команды');
@@ -400,6 +430,25 @@ export default function App() {
 
   return (
     <div className="app-shell bg-[#0A0B0E] text-[#F4F6F9] flex flex-col">
+      {/* Optional custom team workspace background image (heavily scrimmed for readability) */}
+      {activeTeam.backgroundUrl && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+          <img
+            src={activeTeam.backgroundUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-center opacity-[0.16]"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(10,11,14,0.72) 0%, rgba(10,11,14,0.88) 45%, rgba(10,11,14,0.96) 100%)',
+            }}
+          />
+        </div>
+      )}
+
       {/* Subtle ambient background brand wash at top of viewport */}
       <div
         aria-hidden="true"
@@ -431,6 +480,7 @@ export default function App() {
             <DashboardView
               team={activeTeam}
               canManage={canManageMatches}
+              isManager={activeTeam.myRole === 'manager'}
               onSetRsvp={async (matchId, playerId, status) => {
                 hapticLight();
                 try {
@@ -438,6 +488,27 @@ export default function App() {
                   syncTeamState(res.team, res.teams);
                 } catch (err) {
                   handleActionError(err, 'Не удалось сохранить ответ');
+                }
+              }}
+              onSaveDashboardLayout={async (layout) => {
+                try {
+                  const res = await api.saveDashboardLayout(activeTeam.id, layout);
+                  syncTeamState(res.team);
+                  showToast('Макет штаба сохранён');
+                } catch (err) {
+                  handleActionError(err, 'Не удалось сохранить макет');
+                  throw err;
+                }
+              }}
+              onToggleTaskStatus={async (taskId, nextStatus) => {
+                hapticLight();
+                try {
+                  const res = await api.updateTask(activeTeam.id, taskId, {
+                    status: nextStatus,
+                  });
+                  syncTeamState(res.team);
+                } catch (err) {
+                  handleActionError(err, 'Не удалось обновить статус задачи');
                 }
               }}
               onOpenMatchDetails={(matchId) => {
@@ -450,8 +521,12 @@ export default function App() {
                 setActiveTab('matches');
                 setIsAddMatchOpen(true);
               }}
-              onOpenSettings={() => handleTabChange('settings')}
+              onOpenSettings={(subTab) => {
+                setSettingsSubTab(subTab ?? 'profile');
+                handleTabChange('settings');
+              }}
               onOpenMatches={() => handleTabChange('matches')}
+              onOpenMaps={() => handleTabChange('maps')}
             />
           )}
 
@@ -599,6 +674,17 @@ export default function App() {
                   );
                 }
               }}
+              onUpdateMapNote={async (mapId: CS2MapId, note: string) => {
+                hapticSuccess();
+                try {
+                  const res = await api.updateMap(activeTeam.id, mapId, { note });
+                  syncTeamState(res.team);
+                  showToast('Тактическая заметка сохранена');
+                } catch (err) {
+                  handleActionError(err, 'Не удалось сохранить заметку по карте');
+                  throw err;
+                }
+              }}
               onResetPool={async () => {
                 hapticLight();
                 try {
@@ -662,6 +748,7 @@ export default function App() {
               key={activeTeam.id}
               team={activeTeam}
               config={config}
+              initialSubTab={settingsSubTab}
               onTeamUpdated={syncTeamState}
               onOpenCreateTeam={() => setOnboardingOverlay('create')}
               onOpenJoinTeam={() => setOnboardingOverlay('join')}

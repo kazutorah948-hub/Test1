@@ -36,6 +36,9 @@ import {
 } from './leetify.ts';
 import type {
   CS2MapId,
+  DashboardWidgetConfig,
+  DashboardWidgetId,
+  DashboardWidgetSize,
   DemoNote,
   MapStatus,
   MatchFormat,
@@ -45,9 +48,12 @@ import type {
   MatchType,
   PlayedMapResult,
   RsvpStatus,
+  TaskCategory,
+  TaskStatus,
   TeamMember,
   TeamRecord,
   TeamRole,
+  TeamTask,
   UserRecord,
 } from './types.ts';
 
@@ -55,9 +61,50 @@ const VALID_TEAM_ROLES: TeamRole[] = ['manager', 'coach', 'captain', 'player'];
 const VALID_RSVP: RsvpStatus[] = ['ready', 'late', 'out', 'pending'];
 const VALID_MAP_STATUS: MapStatus[] = ['none', 'play', 'ban'];
 const VALID_MATCH_FORMATS: MatchFormat[] = ['BO1', 'BO3', 'BO5', '2 карты', '3 карты'];
-const VALID_MATCH_TYPES: MatchType[] = ['prac', 'official'];
+const VALID_MATCH_TYPES: MatchType[] = [
+  'training',
+  'prac',
+  'official',
+  'tournament',
+  'demo_review',
+  'meeting',
+];
 const VALID_MATCH_STATUSES: MatchStatus[] = ['upcoming', 'completed'];
 const VALID_MATCH_RESULTS: MatchResult[] = ['win', 'loss', 'draw'];
+const VALID_WIDGET_IDS: DashboardWidgetId[] = [
+  'next_match',
+  'week_schedule',
+  'main_roster',
+  'team_stats',
+  'player_form',
+  'recent_activity',
+  'team_tasks',
+  'map_pool',
+  'recent_results',
+];
+const VALID_WIDGET_SIZES: DashboardWidgetSize[] = ['sm', 'md', 'lg', 'full'];
+const VALID_TASK_STATUSES: TaskStatus[] = ['todo', 'in_progress', 'done'];
+const VALID_TASK_CATEGORIES: TaskCategory[] = ['demo', 'tactics', 'rsvp', 'map', 'general'];
+
+function sanitizeMediaUrl(raw: unknown, maxDataLen = 700_000): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[a-zA-Z0-9+/=]+$/.test(trimmed)) {
+    return trimmed.length <= maxDataLen ? trimmed : undefined;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return trimmed.slice(0, 500);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
 
 function sanitizeHexColor(raw: unknown): string | null | undefined {
   if (raw === undefined) return undefined;
@@ -176,7 +223,7 @@ export function createApiApp() {
   const app = express();
   app.disable('x-powered-by');
 
-  const jsonParser = express.json({ limit: '512kb' });
+  const jsonParser = express.json({ limit: '2mb' });
   app.use((req, res, next) => {
     // Vercel Node.js runtime may pre-parse req.body before invoking Express.
     // Avoid waiting on an already-consumed stream inside body-parser.
@@ -533,6 +580,50 @@ export function createApiApp() {
       team.brandColor = nextColor;
     }
 
+    if (req.body?.brandColorSecondary !== undefined) {
+      const nextSec = sanitizeHexColor(req.body.brandColorSecondary);
+      if (nextSec === undefined) {
+        res.status(400).json({ error: 'Некорректный дополнительный HEX-цвет' });
+        return;
+      }
+      team.brandColorSecondary = nextSec;
+    }
+
+    if (req.body?.bannerUrl !== undefined) {
+      const nextBanner = sanitizeMediaUrl(req.body.bannerUrl, 700_000);
+      if (req.body.bannerUrl && nextBanner === undefined) {
+        res.status(400).json({
+          error: 'Некорректный баннер (PNG/JPEG/WebP до ~500 КБ или https:// ссылка)',
+        });
+        return;
+      }
+      team.bannerUrl = nextBanner ?? null;
+    }
+
+    if (req.body?.backgroundUrl !== undefined) {
+      const nextBg = sanitizeMediaUrl(req.body.backgroundUrl, 700_000);
+      if (req.body.backgroundUrl && nextBg === undefined) {
+        res.status(400).json({
+          error: 'Некорректное фоновое изображение (PNG/JPEG/WebP до ~500 КБ или https:// ссылка)',
+        });
+        return;
+      }
+      team.backgroundUrl = nextBg ?? null;
+    }
+
+    if (req.body?.gradientIntensity !== undefined) {
+      if (req.body.gradientIntensity === null || req.body.gradientIntensity === '') {
+        team.gradientIntensity = null;
+      } else {
+        const val = Number(req.body.gradientIntensity);
+        if (!Number.isFinite(val) || val < 0 || val > 100) {
+          res.status(400).json({ error: 'Интенсивность градиента должна быть от 0 до 100' });
+          return;
+        }
+        team.gradientIntensity = Math.round(val);
+      }
+    }
+
     let inviteEnabledChanged: boolean | null = null;
     if (typeof req.body?.inviteEnabled === 'boolean' && req.body.inviteEnabled !== team.inviteEnabled) {
       team.inviteEnabled = req.body.inviteEnabled;
@@ -567,6 +658,10 @@ export function createApiApp() {
       req.body?.tag === undefined &&
       req.body?.logoUrl === undefined &&
       req.body?.brandColor === undefined &&
+      req.body?.brandColorSecondary === undefined &&
+      req.body?.bannerUrl === undefined &&
+      req.body?.backgroundUrl === undefined &&
+      req.body?.gradientIntensity === undefined &&
       req.body?.telegramGroupId === undefined &&
       req.body?.telegramGroupTitle === undefined;
 
@@ -983,6 +1078,13 @@ export function createApiApp() {
       for (const match of ctx.team.matches) {
         delete match.responses[target.id];
       }
+      if (Array.isArray(ctx.team.tasks)) {
+        for (const task of ctx.team.tasks) {
+          if (task.assigneeMemberId === target.id) {
+            task.assigneeMemberId = null;
+          }
+        }
+      }
       appendActivity(ctx.team, 'roster', `Удалён участник ${target.nick}`, ctx.member.nick);
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
@@ -1032,6 +1134,9 @@ export function createApiApp() {
         responses[m.id] = m.id === ctx.member.id ? 'ready' : 'pending';
       }
 
+      const opponentLogoUrl = sanitizeMediaUrl(req.body?.opponentLogoUrl, 280_000) ?? null;
+      const notes = cleanString(req.body?.notes, 500);
+
       const match: MatchItem = {
         id: generateEntityId('m'),
         opponent,
@@ -1045,6 +1150,8 @@ export function createApiApp() {
         opponentScore: null,
         result: null,
         playedMaps: [],
+        opponentLogoUrl,
+        notes,
         responses,
       };
 
@@ -1166,6 +1273,19 @@ export function createApiApp() {
           });
         }
         match.playedMaps = cleanedMaps;
+      }
+
+      if (req.body?.opponentLogoUrl !== undefined) {
+        const nextOppLogo = sanitizeMediaUrl(req.body.opponentLogoUrl, 280_000);
+        if (req.body.opponentLogoUrl && nextOppLogo === undefined) {
+          res.status(400).json({ error: 'Некорректный логотип соперника' });
+          return;
+        }
+        match.opponentLogoUrl = nextOppLogo ?? null;
+      }
+
+      if (req.body?.notes !== undefined) {
+        match.notes = cleanString(req.body.notes, 500);
       }
 
       const resultLabel =
@@ -1445,6 +1565,241 @@ export function createApiApp() {
       appendActivity(ctx.team, 'demo', `Удалена запись: ${demo.title}`, ctx.member.nick);
       ctx.team.updatedAt = new Date().toISOString();
       await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Customizable Dashboard Layout (per-team, manager only)
+  // ---------------------------------------------------------------------------
+  app.put(
+    '/api/teams/:teamId/dashboard-layout',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageTeam(ctx.member.teamRole)) {
+        res.status(403).json({
+          error: 'Сохранять конфигурацию главной страницы может только менеджер',
+        });
+        return;
+      }
+
+      const rawLayout = req.body?.layout;
+      if (!Array.isArray(rawLayout)) {
+        res.status(400).json({ error: 'layout должен быть массивом виджетов' });
+        return;
+      }
+
+      const seen = new Set<DashboardWidgetId>();
+      const cleaned: DashboardWidgetConfig[] = [];
+      for (const item of rawLayout) {
+        const id = item?.id as DashboardWidgetId;
+        if (!VALID_WIDGET_IDS.includes(id) || seen.has(id)) continue;
+        seen.add(id);
+        const size: DashboardWidgetSize = VALID_WIDGET_SIZES.includes(item?.size)
+          ? item.size
+          : 'md';
+        cleaned.push({
+          id,
+          size,
+          visible: typeof item?.visible === 'boolean' ? item.visible : true,
+        });
+      }
+
+      ctx.team.dashboardLayout = cleaned;
+      appendActivity(
+        ctx.team,
+        'settings',
+        'Обновлён макет главной страницы',
+        ctx.member.nick
+      );
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Team Tasks Board
+  // ---------------------------------------------------------------------------
+  app.post(
+    '/api/teams/:teamId/tasks',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({
+          error: 'Создавать задачи могут менеджер, тренер или капитан',
+        });
+        return;
+      }
+
+      const title = cleanString(req.body?.title, 120);
+      if (!title) {
+        res.status(400).json({ error: 'Укажите название задачи' });
+        return;
+      }
+
+      const description = cleanString(req.body?.description, 600);
+      const category: TaskCategory = VALID_TASK_CATEGORIES.includes(req.body?.category)
+        ? req.body.category
+        : 'general';
+      const status: TaskStatus = VALID_TASK_STATUSES.includes(req.body?.status)
+        ? req.body.status
+        : 'todo';
+
+      let assigneeMemberId: string | null = null;
+      if (req.body?.assigneeMemberId) {
+        const cand = String(req.body.assigneeMemberId);
+        if (ctx.team.members.some((m) => m.id === cand)) {
+          assigneeMemberId = cand;
+        }
+      }
+
+      const rawDue = String(req.body?.dueDateISO ?? '').trim();
+      const dueDateISO = /^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? rawDue : null;
+      const now = new Date().toISOString();
+
+      const task: TeamTask = {
+        id: generateEntityId('tsk'),
+        title,
+        description,
+        category,
+        assigneeMemberId,
+        dueDateISO,
+        status,
+        createdByMemberId: ctx.member.id,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const existing = Array.isArray(ctx.team.tasks) ? ctx.team.tasks : [];
+      ctx.team.tasks = [task, ...existing].slice(0, 100);
+      appendActivity(ctx.team, 'task', `Новая задача: ${title}`, ctx.member.nick);
+      ctx.team.updatedAt = now;
+      await saveDb();
+
+      res.status(201).json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.patch(
+    '/api/teams/:teamId/tasks/:taskId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+
+      const list = Array.isArray(ctx.team.tasks) ? ctx.team.tasks : [];
+      const task = list.find((t) => t.id === req.params.taskId);
+      if (!task) {
+        res.status(404).json({ error: 'Задача не найдена' });
+        return;
+      }
+
+      const isStaff = canManageMatchesAndRoster(ctx.member.teamRole);
+      const isAssignee =
+        task.assigneeMemberId === null || task.assigneeMemberId === ctx.member.id;
+
+      if (!isStaff && !isAssignee) {
+        res.status(403).json({
+          error: 'Вы можете менять статус только своих или общих задач',
+        });
+        return;
+      }
+
+      if (
+        !isStaff &&
+        (req.body?.title !== undefined ||
+          req.body?.description !== undefined ||
+          req.body?.category !== undefined ||
+          req.body?.assigneeMemberId !== undefined ||
+          req.body?.dueDateISO !== undefined)
+      ) {
+        res.status(403).json({
+          error: 'Редактировать поля задачи могут только менеджер, тренер или капитан',
+        });
+        return;
+      }
+
+      if (isStaff) {
+        if (req.body?.title !== undefined) {
+          const title = cleanString(req.body.title, 120);
+          if (!title) {
+            res.status(400).json({ error: 'Укажите название задачи' });
+            return;
+          }
+          task.title = title;
+        }
+        if (req.body?.description !== undefined) {
+          task.description = cleanString(req.body.description, 600);
+        }
+        if (req.body?.category !== undefined && VALID_TASK_CATEGORIES.includes(req.body.category)) {
+          task.category = req.body.category;
+        }
+        if (req.body?.assigneeMemberId !== undefined) {
+          if (!req.body.assigneeMemberId) {
+            task.assigneeMemberId = null;
+          } else {
+            const cand = String(req.body.assigneeMemberId);
+            if (ctx.team.members.some((m) => m.id === cand)) {
+              task.assigneeMemberId = cand;
+            }
+          }
+        }
+        if (req.body?.dueDateISO !== undefined) {
+          const rawDue = String(req.body.dueDateISO ?? '').trim();
+          task.dueDateISO = /^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? rawDue : null;
+        }
+      }
+
+      const prevStatus = task.status;
+      if (req.body?.status !== undefined) {
+        if (!VALID_TASK_STATUSES.includes(req.body.status)) {
+          res.status(400).json({ error: 'Недопустимый статус задачи' });
+          return;
+        }
+        task.status = req.body.status;
+      }
+
+      task.updatedAt = new Date().toISOString();
+      if (prevStatus !== task.status && task.status === 'done') {
+        appendActivity(ctx.team, 'task', `Выполнена задача: ${task.title}`, ctx.member.nick);
+      }
+      ctx.team.updatedAt = task.updatedAt;
+      await saveDb();
+
+      res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
+    }
+  );
+
+  app.delete(
+    '/api/teams/:teamId/tasks/:taskId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      const ctx = resolveTeamAccess(req, res);
+      if (!ctx) return;
+      if (!canManageMatchesAndRoster(ctx.member.teamRole)) {
+        res.status(403).json({
+          error: 'Удалять задачи могут менеджер, тренер или капитан',
+        });
+        return;
+      }
+
+      const list = Array.isArray(ctx.team.tasks) ? ctx.team.tasks : [];
+      const target = list.find((t) => t.id === req.params.taskId);
+      if (!target) {
+        res.status(404).json({ error: 'Задача не найдена' });
+        return;
+      }
+
+      ctx.team.tasks = list.filter((t) => t.id !== target.id);
+      appendActivity(ctx.team, 'task', `Удалена задача: ${target.title}`, ctx.member.nick);
+      ctx.team.updatedAt = new Date().toISOString();
+      await saveDb();
+
       res.json({ team: buildTeamClientView(ctx.team, ctx.member) });
     }
   );

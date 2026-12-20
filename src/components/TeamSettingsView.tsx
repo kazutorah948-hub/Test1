@@ -14,19 +14,22 @@ import {
   AlertTriangle,
   Lock,
   BarChart3,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   PLAYER_ROLES,
   TEAM_ROLE_LABELS,
   type AppConfig,
   type LeetifyPlayerSummary,
+  type TaskCategory,
+  type TaskStatus,
   type TeamDetail,
   type TeamMember,
   type TeamRole,
   type TeamSummary,
 } from '../types';
 import { api } from '../lib/api';
-import { compressLogoFile } from '../lib/imageUpload';
+import { compressBannerFile, compressLogoFile } from '../lib/imageUpload';
 import {
   buildPaletteFromHex,
   extractPaletteFromLogo,
@@ -49,23 +52,27 @@ import { TeamLogo } from './TeamLogo';
 import { ModalSheet, scrollFieldIntoView } from './ModalSheet';
 import { PlayerLeetifyModal } from './PlayerLeetifyModal';
 import { SteamIdModal } from './SteamIdModal';
+import { AnalyticsCenter } from './AnalyticsCenter';
+import { TasksPanel } from './TasksPanel';
 import { AnimatedNumber, Button, PlayerAvatar, SurfaceCard } from './ui';
+
+export type SettingsSubTab = 'profile' | 'roster' | 'stats' | 'tasks' | 'invites' | 'settings';
 
 interface TeamSettingsViewProps {
   team: TeamDetail;
   config: AppConfig | null;
+  initialSubTab?: SettingsSubTab;
   onTeamUpdated: (team: TeamDetail, teams?: TeamSummary[]) => void;
   onOpenCreateTeam: () => void;
   onOpenJoinTeam: () => void;
   onToast: (msg: string) => void;
 }
 
-type SettingsSubTab = 'profile' | 'roster' | 'stats' | 'invites' | 'settings';
-
 const SUB_TABS: { id: SettingsSubTab; label: string }[] = [
   { id: 'profile', label: 'Профиль' },
   { id: 'roster', label: 'Состав' },
   { id: 'stats', label: 'Статистика' },
+  { id: 'tasks', label: 'Задачи' },
   { id: 'invites', label: 'Приглашения' },
   { id: 'settings', label: 'Настройки' },
 ];
@@ -73,6 +80,7 @@ const SUB_TABS: { id: SettingsSubTab; label: string }[] = [
 export function TeamSettingsView({
   team,
   config,
+  initialSubTab,
   onTeamUpdated,
   onOpenCreateTeam,
   onOpenJoinTeam,
@@ -82,14 +90,29 @@ export function TeamSettingsView({
   const canEditRoster =
     team.myRole === 'manager' || team.myRole === 'coach' || team.myRole === 'captain';
 
-  const [subTab, setSubTab] = useState<SettingsSubTab>('profile');
+  const [subTab, setSubTab] = useState<SettingsSubTab>(initialSubTab ?? 'profile');
 
-  // Identity & adaptive brand color state
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
+
+  // Identity & expanded adaptive brand state
   const [name, setName] = useState(team.name);
   const [tag, setTag] = useState(team.tag);
   const [logoUrl, setLogoUrl] = useState<string | null>(team.logoUrl);
+  const [bannerUrl, setBannerUrl] = useState<string | null>(team.bannerUrl ?? null);
+  const [backgroundUrl, setBackgroundUrl] = useState<string | null>(team.backgroundUrl ?? null);
   const [brandColor, setBrandColor] = useState<string | null>(team.brandColor ?? null);
+  const [brandColorSecondary, setBrandColorSecondary] = useState<string | null>(
+    team.brandColorSecondary ?? null
+  );
+  const [gradientIntensity, setGradientIntensity] = useState<number>(
+    typeof team.gradientIntensity === 'number' ? team.gradientIntensity : 55
+  );
   const [autoLogoHex, setAutoLogoHex] = useState<string | null>(null);
+  const [autoLogoSecondaryHex, setAutoLogoSecondaryHex] = useState<string | null>(null);
   const [savingIdentity, setSavingIdentity] = useState(false);
 
   // Stats form
@@ -214,10 +237,13 @@ export function TeamSettingsView({
     let active = true;
     if (!logoUrl) {
       setAutoLogoHex(null);
+      setAutoLogoSecondaryHex(null);
       return;
     }
     extractPaletteFromLogo(logoUrl).then((res) => {
-      if (active) setAutoLogoHex(res?.primary ?? null);
+      if (!active) return;
+      setAutoLogoHex(res?.primary ?? null);
+      setAutoLogoSecondaryHex(res?.secondary ?? null);
     });
     return () => {
       active = false;
@@ -225,7 +251,10 @@ export function TeamSettingsView({
   }, [logoUrl]);
 
   const effectiveHex = brandColor ?? autoLogoHex;
-  const effectivePreview = effectiveHex ? buildPaletteFromHex(effectiveHex) : null;
+  const effectiveSecondaryHex = brandColorSecondary ?? (brandColor ? undefined : autoLogoSecondaryHex ?? undefined);
+  const effectivePreview = effectiveHex
+    ? buildPaletteFromHex(effectiveHex, effectiveSecondaryHex, gradientIntensity)
+    : null;
 
   const mainCount = team.members.filter((m) => m.squad === 'main').length;
 
@@ -304,6 +333,34 @@ export function TeamSettingsView({
     }
   };
 
+  const handleBannerUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    try {
+      const compressed = await compressBannerFile(file, 1280, 540);
+      setBannerUrl(compressed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ошибка загрузки баннера');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleBackgroundUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    try {
+      const compressed = await compressBannerFile(file, 1280, 720);
+      setBackgroundUrl(compressed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ошибка загрузки фона');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleSaveIdentity = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -313,10 +370,14 @@ export function TeamSettingsView({
         name: name.trim(),
         tag: tag.trim().toUpperCase(),
         logoUrl,
+        bannerUrl,
+        backgroundUrl,
         brandColor,
+        brandColorSecondary,
+        gradientIntensity,
       });
       onTeamUpdated(res.team, res.teams);
-      onToast('Профиль команды сохранён');
+      onToast('Профиль и брендинг команды сохранены');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось сохранить');
     } finally {
@@ -494,13 +555,16 @@ export function TeamSettingsView({
   const manualWinRate =
     manualTotal > 0 ? Math.round((team.stats.wins / manualTotal) * 100) : 0;
 
+  const openTasksCount = (team.tasks ?? []).filter((t) => t.status !== 'done').length;
+
   return (
-    <div className="space-y-5">
+    <div className="max-w-[1600px] mx-auto space-y-5">
       {/* Branded team header banner */}
       <TeamBanner
-        name={team.name}
-        tag={team.tag}
-        logoUrl={team.logoUrl}
+        name={name || team.name}
+        tag={tag || team.tag}
+        logoUrl={logoUrl}
+        bannerUrl={bannerUrl}
         memberCount={team.members.length}
         mainCount={mainCount}
         tournamentNote={TEAM_ROLE_LABELS[team.myRole]}
@@ -532,11 +596,12 @@ export function TeamSettingsView({
               aria-selected={active}
               onClick={() => setSubTab(t.id)}
               className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                active ? 'brand-bg' : 'text-[#A6B0BF] hover:text-[#F4F6F9]'
+                active ? 'brand-bg' : 'text-[#B3BDCB] hover:text-[#F4F6F9]'
               }`}
             >
               {t.label}
               {t.id === 'roster' ? ` (${team.members.length})` : ''}
+              {t.id === 'tasks' && openTasksCount > 0 ? ` (${openTasksCount})` : ''}
             </button>
           );
         })}
@@ -647,59 +712,240 @@ export function TeamSettingsView({
               </div>
             </div>
 
-            {/* Adaptive / Manual Brand Color Override */}
-            <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 space-y-3">
+            {/* Expanded Banner & Workspace Background Uploads */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#F4F6F9] inline-flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 brand-text" />
+                    Баннер команды
+                  </span>
+                  {bannerUrl && (
+                    <span className="text-[11px] text-[#4ADE80]">Загружен</span>
+                  )}
+                </div>
+                {bannerUrl ? (
+                  <div className="h-24 rounded-lg overflow-hidden border border-white/10 bg-[#0D0F13]">
+                    <img
+                      src={bannerUrl}
+                      alt="Предпросмотр баннера"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-center"
+                    />
+                  </div>
+                ) : (
+                  <div className="h-24 rounded-lg border border-dashed border-white/10 bg-[#0D0F13]/70 flex items-center justify-center text-xs text-[#838FA3]">
+                    Используется графитовый градиент
+                  </div>
+                )}
+                {isManager && (
+                  <div className="flex flex-wrap gap-2">
+                    <label className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border border-white/10 bg-[#111318] hover:bg-[#1E222B] text-xs font-medium text-[#F4F6F9] cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5 brand-text" />
+                      {bannerUrl ? 'Заменить баннер' : 'Загрузить баннер'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleBannerUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    {bannerUrl && (
+                      <Button variant="danger" size="sm" onClick={() => setBannerUrl(null)}>
+                        Убрать
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <p className="text-[11px] text-[#838FA3]">
+                  Отображается в шапке штаба и профиля команды.
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#F4F6F9] inline-flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 brand-text" />
+                    Фоновое изображение
+                  </span>
+                  {backgroundUrl && (
+                    <span className="text-[11px] text-[#4ADE80]">Активно</span>
+                  )}
+                </div>
+                {backgroundUrl ? (
+                  <div className="h-24 rounded-lg overflow-hidden border border-white/10 bg-[#0D0F13] relative">
+                    <img
+                      src={backgroundUrl}
+                      alt="Предпросмотр фона"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-center opacity-50"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0A0B0E]/80 to-transparent" />
+                  </div>
+                ) : (
+                  <div className="h-24 rounded-lg border border-dashed border-white/10 bg-[#0D0F13]/70 flex items-center justify-center text-xs text-[#838FA3]">
+                    Чистый глубокий графит
+                  </div>
+                )}
+                {isManager && (
+                  <div className="flex flex-wrap gap-2">
+                    <label className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border border-white/10 bg-[#111318] hover:bg-[#1E222B] text-xs font-medium text-[#F4F6F9] cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5 brand-text" />
+                      {backgroundUrl ? 'Заменить фон' : 'Загрузить фон'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleBackgroundUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    {backgroundUrl && (
+                      <Button variant="danger" size="sm" onClick={() => setBackgroundUrl(null)}>
+                        Убрать
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <p className="text-[11px] text-[#838FA3]">
+                  Мягко затемняется графитовым слоем для сохранения читаемости.
+                </p>
+              </div>
+            </div>
+
+            {/* Adaptive / Manual Primary + Secondary Brand Colors & Gradient Intensity */}
+            <div className="rounded-xl bg-[#171A21] border border-white/[0.06] p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#F4F6F9] inline-flex items-center gap-1.5">
                   <Palette className="w-3.5 h-3.5 brand-text" />
-                  Акцентный цвет команды
+                  Фирменные цвета и градиенты
                 </span>
-                <span className="text-[11px] text-[#A6B0BF]">
-                  {brandColor
-                    ? `Вручную: ${brandColor}`
-                    : autoLogoHex
-                      ? `Авто из логотипа: ${autoLogoHex}`
-                      : 'Нейтральный графит'}
-                </span>
+                <div className="flex items-center gap-2">
+                  {effectivePreview && (
+                    <span
+                      aria-hidden="true"
+                      className="w-16 h-3 rounded-full border border-white/15"
+                      style={{
+                        background: `linear-gradient(90deg, ${effectivePreview.accent}, ${effectivePreview.secondary})`,
+                      }}
+                    />
+                  )}
+                  <span className="text-[11px] text-[#B3BDCB]">
+                    {brandColor || brandColorSecondary
+                      ? 'Вручную'
+                      : autoLogoHex
+                        ? `Авто из логотипа (${autoLogoHex})`
+                        : 'Нейтральный графит'}
+                  </span>
+                </div>
               </div>
 
               {isManager && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {PRESET_BRAND_COLORS.map((swatch) => {
-                    const selected =
-                      brandColor?.toUpperCase() === swatch.hex.toUpperCase();
-                    return (
-                      <button
-                        key={swatch.hex}
-                        type="button"
-                        title={swatch.label}
-                        onClick={() => setBrandColor(swatch.hex)}
-                        style={{ backgroundColor: swatch.hex }}
-                        className={`w-7 h-7 rounded-lg border transition-transform cursor-pointer ${
-                          selected
-                            ? 'scale-110 border-white ring-2 ring-white/30'
-                            : 'border-white/15 hover:scale-105'
-                        }`}
-                      />
-                    );
-                  })}
-                  <label className="text-[11px] text-[#A6B0BF] inline-flex items-center gap-1.5 pl-1 cursor-pointer">
-                    <span>Свой</span>
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-[#B3BDCB]">
+                      <span>Основной цвет</span>
+                      <span className="font-mono-tabular">{brandColor ?? autoLogoHex ?? 'Авто'}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {PRESET_BRAND_COLORS.map((swatch) => {
+                        const selected =
+                          brandColor?.toUpperCase() === swatch.hex.toUpperCase();
+                        return (
+                          <button
+                            key={swatch.hex}
+                            type="button"
+                            title={swatch.label}
+                            onClick={() => setBrandColor(swatch.hex)}
+                            style={{ backgroundColor: swatch.hex }}
+                            className={`w-7 h-7 rounded-lg border transition-transform cursor-pointer ${
+                              selected
+                                ? 'scale-110 border-white ring-2 ring-white/30'
+                                : 'border-white/15 hover:scale-105'
+                            }`}
+                          />
+                        );
+                      })}
+                      <label className="text-[11px] text-[#B3BDCB] inline-flex items-center gap-1.5 pl-1 cursor-pointer">
+                        <span>Свой</span>
+                        <input
+                          type="color"
+                          value={brandColor ?? autoLogoHex ?? '#DCE4EE'}
+                          onChange={(e) => setBrandColor(e.target.value.toUpperCase())}
+                          className="w-7 h-7 rounded-md bg-transparent border border-white/15 cursor-pointer"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-3 border-t border-white/[0.06]">
+                    <div className="flex items-center justify-between text-[11px] text-[#B3BDCB]">
+                      <span>Вторичный цвет (свечение и графики)</span>
+                      <span className="font-mono-tabular">
+                        {brandColorSecondary ?? autoLogoSecondaryHex ?? 'Авто'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {PRESET_BRAND_COLORS.map((swatch) => {
+                        const selected =
+                          brandColorSecondary?.toUpperCase() === swatch.hex.toUpperCase();
+                        return (
+                          <button
+                            key={`sec-${swatch.hex}`}
+                            type="button"
+                            title={swatch.label}
+                            onClick={() => setBrandColorSecondary(swatch.hex)}
+                            style={{ backgroundColor: swatch.hex }}
+                            className={`w-7 h-7 rounded-lg border transition-transform cursor-pointer ${
+                              selected
+                                ? 'scale-110 border-white ring-2 ring-white/30'
+                                : 'border-white/15 hover:scale-105'
+                            }`}
+                          />
+                        );
+                      })}
+                      <label className="text-[11px] text-[#B3BDCB] inline-flex items-center gap-1.5 pl-1 cursor-pointer">
+                        <span>Свой</span>
+                        <input
+                          type="color"
+                          value={brandColorSecondary ?? autoLogoSecondaryHex ?? '#8CA0B8'}
+                          onChange={(e) => setBrandColorSecondary(e.target.value.toUpperCase())}
+                          className="w-7 h-7 rounded-md bg-transparent border border-white/15 cursor-pointer"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-3 border-t border-white/[0.06]">
+                    <div className="flex items-center justify-between text-[11px] text-[#B3BDCB]">
+                      <label htmlFor="cfg-gradient-intensity">Интенсивность градиента</label>
+                      <span className="font-mono-tabular font-semibold text-[#F4F6F9]">
+                        {gradientIntensity}%
+                      </span>
+                    </div>
                     <input
-                      type="color"
-                      value={brandColor ?? autoLogoHex ?? '#DCE4EE'}
-                      onChange={(e) => setBrandColor(e.target.value.toUpperCase())}
-                      className="w-7 h-7 rounded-md bg-transparent border border-white/15 cursor-pointer"
+                      id="cfg-gradient-intensity"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={gradientIntensity}
+                      onChange={(e) => setGradientIntensity(Number(e.target.value))}
+                      className="w-full accent-[var(--brand-accent)] cursor-pointer"
                     />
-                  </label>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setBrandColor(null)}
-                    className="ml-auto"
-                  >
-                    Авто из логотипа
-                  </Button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setBrandColor(null);
+                        setBrandColorSecondary(null);
+                      }}
+                    >
+                      Авто из логотипа
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
@@ -911,9 +1157,16 @@ export function TeamSettingsView({
         </SurfaceCard>
       )}
 
-      {/* SUB-TAB: СТАТИСТИКА (Leetify Public CS API + Team Summary) */}
+      {/* SUB-TAB: СТАТИСТИКА (Analytics Center + Leetify Public CS API + Team Summary) */}
       {subTab === 'stats' && (
         <div className="space-y-5">
+          {/* Analytics Center */}
+          <AnalyticsCenter
+            team={team}
+            leetifyMap={leetifyMap}
+            leetifyConfigured={leetifyConfigured}
+          />
+
           {/* Leetify Roster Stats Card */}
           <SurfaceCard className="rounded-2xl overflow-hidden">
             <div className="p-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08]">
@@ -1231,6 +1484,46 @@ export function TeamSettingsView({
             </SurfaceCard>
           </div>
         </div>
+      )}
+
+      {/* SUB-TAB: ЗАДАЧИ */}
+      {subTab === 'tasks' && (
+        <TasksPanel
+          team={team}
+          canManage={canEditRoster}
+          onCreateTask={async (data: {
+            title: string;
+            description: string;
+            category: TaskCategory;
+            assigneeMemberId: string | null;
+            dueDateISO: string | null;
+          }) => {
+            const res = await api.addTask(team.id, data);
+            onTeamUpdated(res.team);
+            onToast('Задача создана');
+          }}
+          onUpdateTask={async (
+            taskId: string,
+            data: Partial<{
+              title: string;
+              description: string;
+              category: TaskCategory;
+              assigneeMemberId: string | null;
+              dueDateISO: string | null;
+              status: TaskStatus;
+            }>
+          ) => {
+            const res = await api.updateTask(team.id, taskId, data);
+            onTeamUpdated(res.team);
+            if (data.status) onToast('Статус задачи обновлён');
+            else onToast('Задача обновлена');
+          }}
+          onDeleteTask={async (taskId: string) => {
+            const res = await api.deleteTask(team.id, taskId);
+            onTeamUpdated(res.team);
+            onToast('Задача удалена');
+          }}
+        />
       )}
 
       {/* SUB-TAB: ПРИГЛАШЕНИЯ */}

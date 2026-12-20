@@ -13,7 +13,13 @@ export type CS2MapId =
   | 'anubis'
   | 'nuke';
 
-export type MatchType = 'prac' | 'official';
+export type MatchType =
+  | 'training'
+  | 'prac'
+  | 'official'
+  | 'tournament'
+  | 'demo_review'
+  | 'meeting';
 
 export type MatchFormat = 'BO1' | 'BO3' | 'BO5' | '2 карты' | '3 карты';
 
@@ -33,7 +39,44 @@ export type ActivityType =
   | 'roster'
   | 'demo'
   | 'map'
+  | 'task'
   | 'settings';
+
+export type DashboardWidgetId =
+  | 'next_match'
+  | 'week_schedule'
+  | 'main_roster'
+  | 'team_stats'
+  | 'player_form'
+  | 'recent_activity'
+  | 'team_tasks'
+  | 'map_pool'
+  | 'recent_results';
+
+export type DashboardWidgetSize = 'sm' | 'md' | 'lg' | 'full';
+
+export interface DashboardWidgetConfig {
+  id: DashboardWidgetId;
+  size: DashboardWidgetSize;
+  visible: boolean;
+}
+
+export type TaskStatus = 'todo' | 'in_progress' | 'done';
+
+export type TaskCategory = 'demo' | 'tactics' | 'rsvp' | 'map' | 'general';
+
+export interface TeamTask {
+  id: string;
+  title: string;
+  description: string;
+  category: TaskCategory;
+  assigneeMemberId: string | null;
+  dueDateISO: string | null;
+  status: TaskStatus;
+  createdByMemberId: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface ActivityEntry {
   id: string;
@@ -82,6 +125,8 @@ export interface MatchItem {
   opponentScore?: number | null;
   result?: MatchResult | null;
   playedMaps?: PlayedMapResult[];
+  opponentLogoUrl?: string | null;
+  notes?: string;
   responses: Record<string, RsvpStatus>;
 }
 
@@ -118,6 +163,11 @@ export interface TeamRecord {
   tag: string;
   logoUrl: string | null;
   brandColor?: string | null;
+  brandColorSecondary?: string | null;
+  bannerUrl?: string | null;
+  backgroundUrl?: string | null;
+  gradientIntensity?: number | null;
+  dashboardLayout?: DashboardWidgetConfig[];
   inviteCode: string;
   inviteEnabled: boolean;
   telegramGroupId: string | null;
@@ -131,6 +181,7 @@ export interface TeamRecord {
   matches: MatchItem[];
   maps: MapEntry[];
   demos: DemoNote[];
+  tasks?: TeamTask[];
   activity?: ActivityEntry[];
   stats: TeamStats;
 }
@@ -147,6 +198,7 @@ export interface TeamSummary {
   tag: string;
   logoUrl: string | null;
   brandColor: string | null;
+  brandColorSecondary: string | null;
   myRole: TeamRole;
   myMemberId: string;
   memberCount: number;

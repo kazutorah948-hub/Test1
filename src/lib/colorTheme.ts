@@ -152,10 +152,22 @@ function normalizeAccentForDarkUi(hex: string): [number, number, number] | null 
 
 export function buildPaletteFromHex(
   primaryHex: string,
-  secondaryHex?: string | null
+  secondaryHex?: string | null,
+  gradientIntensity?: number | null
 ): TeamPalette {
   const primaryRgb = normalizeAccentForDarkUi(primaryHex);
-  if (!primaryRgb) return DEFAULT_NEUTRAL_PALETTE;
+  const intensity =
+    typeof gradientIntensity === 'number' && Number.isFinite(gradientIntensity)
+      ? Math.max(0, Math.min(100, gradientIntensity)) / 100
+      : 0.55;
+
+  if (!primaryRgb) {
+    return {
+      ...DEFAULT_NEUTRAL_PALETTE,
+      glow: `rgba(140, 160, 184, ${(0.28 * intensity).toFixed(3)})`,
+      gradient: `rgba(140, 160, 184, ${(0.18 * intensity).toFixed(3)})`,
+    };
+  }
 
   const [ph, ps, pl] = rgbToHsl(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
   const accent = rgbToHex(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
@@ -189,8 +201,8 @@ export function buildPaletteFromHex(
     soft: `rgba(${r}, ${g}, ${b}, 0.11)`,
     softStrong: `rgba(${r}, ${g}, ${b}, 0.2)`,
     border: `rgba(${r}, ${g}, ${b}, 0.32)`,
-    glow: `rgba(${r}, ${g}, ${b}, 0.22)`,
-    gradient: `rgba(${sr}, ${sg}, ${sb}, 0.13)`,
+    glow: `rgba(${r}, ${g}, ${b}, ${(0.36 * intensity).toFixed(3)})`,
+    gradient: `rgba(${sr}, ${sg}, ${sb}, ${(0.24 * intensity).toFixed(3)})`,
     isDefault: false,
   };
 }
